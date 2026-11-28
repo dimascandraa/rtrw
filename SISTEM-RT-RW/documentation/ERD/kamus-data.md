@@ -1,10 +1,192 @@
-# Kamus Data — Sistem Informasi RT/RW
+# Dokumentasi Database Sistem Informasi RT/RW
 
+## 1. Gambaran Umum
+
+Database **Sistem Informasi RT/RW** dirancang untuk mendukung pengelolaan administrasi lingkungan, mulai dari data organisasi, RW/RT, akun dan hak akses, keluarga dan warga, iuran, pembayaran, kas, surat-menyurat, pengumuman, kegiatan, hingga pengaduan warga.
+
+Skema pada dokumentasi ini mengikuti file `schema.dbml` yang digunakan untuk membuat Entity Relationship Diagram (ERD) di [dbdiagram.io](https://dbdiagram.io/). Nama tabel dan kolom menggunakan bahasa Indonesia agar konsisten dengan rancangan SQL.
+
+> **Status:** rancangan struktur database. Implementasi dan perubahan skema perlu disepakati bersama tim sebelum diterapkan pada aplikasi.
+
+## 2. Entity Relationship Diagram (ERD)
+
+Simpan hasil ekspor diagram dari dbdiagram.io dengan nama `erd.png` di folder yang sama. Gambar akan tampil otomatis pada bagian ini di GitHub.
+
+![ERD Sistem Informasi RT/RW](erd.png)
+
+Jika gambar belum tersedia, buka file [`schema.dbml`](schema.dbml) dan impor atau salin isinya ke dbdiagram.io untuk melihat diagram.
+
+## 3. Struktur File
+
+| File | Keterangan |
+|---|---|
+| `README.md` | Dokumentasi database dan penjelasan modul |
+| `schema.dbml` | Sumber diagram database untuk dbdiagram.io |
+| `erd.png` | Gambar ERD hasil ekspor dbdiagram.io (tambahkan setelah diekspor) |
+| `schema.sql` | Struktur database MySQL (tambahkan jika file SQL final disimpan di folder ini) |
+
+## 4. Daftar Modul dan Tabel
+
+Skema DBML saat ini memuat **41 tabel** yang dikelompokkan berdasarkan fungsi berikut.
+
+### 4.1 Wilayah, akun, peran, dan hak akses
+
+| Tabel | Fungsi |
+|---|---|
+| `organisasi` | Data induk organisasi atau lingkungan |
+| `rw` | Data Rukun Warga dalam organisasi |
+| `rt` | Data Rukun Tetangga di bawah RW |
+| `peran` | Master peran pengguna |
+| `izin_akses` | Daftar izin akses berdasarkan modul dan aksi |
+| `peran_izin_akses` | Penghubung peran dengan izin akses |
+| `pengguna` | Akun pengguna aplikasi |
+| `penugasan_pengguna` | Penempatan pengguna pada peran dan wilayah tertentu |
+| `kode_verifikasi` | Kode OTP untuk registrasi, reset kata sandi, atau login |
+| `sesi_pengguna` | Informasi sesi/perangkat dan token pengguna |
+
+### 4.2 Berkas dan data kependudukan
+
+| Tabel | Fungsi |
+|---|---|
+| `berkas` | Metadata berkas dan lokasi penyimpanan lampiran |
+| `keluarga` | Data keluarga atau rumah tangga |
+| `warga` | Data individu warga dalam keluarga |
+| `mutasi_warga` | Riwayat pindah masuk, pindah keluar, lahir, meninggal, atau perubahan status |
+
+### 4.3 Iuran dan keuangan
+
+| Tabel | Fungsi |
+|---|---|
+| `kategori_iuran` | Master kategori iuran |
+| `aturan_iuran` | Aturan nominal, wilayah, jenis hunian, dan siklus iuran |
+| `periode_tagihan` | Periode penerbitan tagihan |
+| `tagihan` | Tagihan yang dibebankan kepada keluarga |
+| `rincian_tagihan` | Rincian kategori dan nominal dalam tagihan |
+| `pembayaran` | Catatan pembayaran tagihan |
+| `bukti_pembayaran` | Bukti transfer atau pembayaran yang diunggah |
+| `kuitansi` | Kuitansi pembayaran |
+| `kategori_pengeluaran` | Kategori pengeluaran kas |
+| `transaksi_kas` | Catatan kas masuk dan kas keluar |
+
+### 4.4 Pengumuman dan notifikasi
+
+| Tabel | Fungsi |
+|---|---|
+| `pengumuman` | Informasi atau pengumuman untuk warga |
+| `target_pengumuman` | Sasaran pengumuman berdasarkan RW atau RT |
+| `notifikasi` | Notifikasi yang diterima pengguna di aplikasi |
+| `log_notifikasi` | Riwayat pengiriman notifikasi melalui kanal tertentu |
+
+### 4.5 Administrasi surat
+
+| Tabel | Fungsi |
+|---|---|
+| `jenis_surat` | Master jenis surat dan templat |
+| `pengajuan_surat` | Pengajuan surat oleh warga |
+| `persetujuan_surat` | Riwayat keputusan persetujuan surat, termasuk persetujuan bertahap |
+
+### 4.6 Kegiatan warga
+
+| Tabel | Fungsi |
+|---|---|
+| `kegiatan` | Agenda atau kegiatan tingkat RT/RW |
+| `kehadiran_kegiatan` | RSVP atau catatan kehadiran warga pada kegiatan |
+
+### 4.7 Pengaduan dan kontak darurat
+
+| Tabel | Fungsi |
+|---|---|
+| `pengaduan` | Laporan atau pengaduan dari warga |
+| `tanggapan_pengaduan` | Tanggapan dan riwayat tindak lanjut pengaduan |
+| `kontak_darurat` | Daftar kontak pengurus dan layanan darurat |
+
+### 4.8 Survei
+
+| Tabel | Fungsi |
+|---|---|
+| `survei` | Data survei yang dibuat untuk warga |
+| `jawaban_survei` | Penilaian dan komentar dari warga |
+
+### 4.9 Pengelolaan sistem
+
+| Tabel | Fungsi |
+|---|---|
+| `log_audit` | Jejak aktivitas penting dan perubahan data |
+| `pengaturan` | Pengaturan aplikasi pada tingkat organisasi |
+| `cadangan_data` | Riwayat proses pencadangan database atau data organisasi |
+
+## 5. Aturan dan Konvensi Database
+
+1. **Primary key:** setiap tabel menggunakan kolom `id` sebagai primary key bertipe `BIGINT` dengan penambahan otomatis pada rancangan SQL asal.
+2. **Foreign key:** hubungan antarentitas menggunakan kolom berawalan `id_`, misalnya `id_organisasi`, `id_rt`, dan `id_warga`.
+3. **Penamaan:** nama tabel dan kolom menggunakan bahasa Indonesia dengan format huruf kecil dan garis bawah (*snake_case*).
+4. **Nilai uang:** nominal menggunakan tipe `DECIMAL(15,2)` agar nilai keuangan tidak bergantung pada presisi pecahan floating-point.
+5. **Waktu dan tanggal:** `DATE` digunakan untuk tanggal tanpa jam, sedangkan `DATETIME` digunakan untuk waktu kejadian atau pencatatan.
+6. **Nilai pilihan:** beberapa kolom pada SQL asal menggunakan `ENUM`. Pada DBML, tipe tersebut direpresentasikan sebagai `varchar(50)` dan daftar pilihan dicantumkan dalam catatan kolom.
+7. **Nilai `NULL`:** kolom yang boleh kosong dapat memiliki arti khusus. Contohnya, `id_organisasi` yang kosong pada `penugasan_pengguna` diperuntukkan bagi Super Admin lintas organisasi, sesuai catatan skema.
+8. **Indeks unik:** kombinasi kolom tertentu diberi batasan unik untuk mencegah data ganda, misalnya nomor RW dalam organisasi dan nomor RT dalam RW.
+
+## 6. Relasi dan Alur Data Utama
+
+- **Wilayah:** `organisasi` memiliki banyak `rw`, dan setiap `rw` memiliki banyak `rt`.
+- **Akun dan hak akses:** `pengguna` memperoleh peran melalui `penugasan_pengguna`. Hak akses suatu peran dihubungkan melalui `peran_izin_akses` ke `izin_akses`.
+- **Kependudukan:** `keluarga` berada pada suatu RT dan memiliki data `warga`. Riwayat perubahan status warga dicatat di `mutasi_warga`.
+- **Iuran:** `kategori_iuran` dan `aturan_iuran` digunakan dalam penyusunan `tagihan` pada `periode_tagihan`. Rincian tagihan disimpan di `rincian_tagihan`.
+- **Pembayaran:** satu tagihan dapat memiliki catatan pembayaran. Bukti pembayaran disimpan melalui `bukti_pembayaran`, sedangkan kuitansi dicatat di `kuitansi`.
+- **Keuangan:** transaksi kas dicatat pada `transaksi_kas`, dengan kategori pengeluaran pada `kategori_pengeluaran`.
+- **Surat:** warga mengajukan surat melalui `pengajuan_surat`; keputusan setiap tahap dicatat di `persetujuan_surat`.
+- **Kegiatan:** daftar kegiatan disimpan di `kegiatan`, sedangkan RSVP/kehadiran dicatat di `kehadiran_kegiatan`.
+- **Pengaduan:** laporan warga disimpan di `pengaduan`, dan tindak lanjutnya disimpan di `tanggapan_pengaduan`.
+
+## 7. Catatan Keamanan dan Privasi
+
+Database menyimpan atau merujuk data pribadi warga. Penerapan aplikasi harus memperhatikan hal berikut:
+
+- Jangan mengunggah data warga asli, NIK, nomor KK, nomor telepon, kata sandi, token, atau berkas pribadi ke repository GitHub.
+- Kata sandi harus disimpan dalam bentuk hash yang aman, bukan teks biasa. Kolom `hash_kata_sandi` pada rancangan ditujukan untuk hasil `password_hash()` PHP.
+- Kode OTP dan token sesi disimpan dalam bentuk hash sesuai catatan pada skema; jangan menyimpan kode/token asli jika tidak diperlukan.
+- Batasi akses NIK, nomor KK, bukti pembayaran, dokumen surat, dan pengaduan berdasarkan peran serta wilayah pengguna.
+- Berkas pribadi sebaiknya disimpan pada penyimpanan privat. Database menyimpan metadata dan lokasi berkas, bukan menjadikan folder publik sebagai tempat penyimpanan dokumen sensitif.
+- Gunakan data dummy saat pengembangan, pengujian, dan demonstrasi.
+- Terapkan pencadangan berkala dan uji proses pemulihan (*restore*).
+
+## 8. Cara Membuka dan Mengubah ERD
+
+1. Buka [dbdiagram.io](https://dbdiagram.io/).
+2. Buat diagram baru.
+3. Buka file `schema.dbml` dari repository ini.
+4. Salin seluruh isinya, lalu tempelkan ke editor dbdiagram.io.
+5. Lakukan perubahan struktur pada DBML setelah disepakati tim.
+6. Ekspor diagram menjadi PNG dan simpan sebagai `erd.png` di folder `database/`.
+7. Jika struktur database berubah, perbarui dokumentasi dan file SQL yang digunakan backend.
+
+## 9. Alur Perubahan Skema
+
+Agar struktur database tetap konsisten untuk Web, Android, Desktop, dan Backend:
+
+1. Diskusikan perubahan tabel, kolom, tipe data, dan relasi dengan tim terkait.
+2. Perbarui `schema.dbml` sebagai dokumentasi rancangan ERD.
+3. Perbarui `schema.sql` atau berkas migrasi database sesuai implementasi yang disepakati.
+4. Uji perubahan pada database pengembangan sebelum digabungkan.
+5. Perbarui gambar `erd.png` dan dokumentasi ini jika perubahan memengaruhi diagram atau penjelasan.
+6. Ajukan perubahan melalui Pull Request ke branch integrasi proyek.
+
+> **Penting:** `schema.dbml` adalah representasi diagram, bukan pengganti skrip SQL untuk membangun database MySQL. Pastikan DBML dan SQL tetap selaras.
+
+---
+
+Dokumentasi ini mengikuti struktur pada `schema.dbml`. Detail implementasi seperti aturan validasi aplikasi, transaksi bisnis, dan kebijakan akses harus diterapkan serta diuji pada backend.
+
+---
+
+<!-- Bagian berikut digabung dari dokumen Kamus Data ERD yang diberikan. -->
+
+### 10. Kamus Data (Detail Tabel dan Kolom)
 > Dihasilkan otomatis dari `database/schema.sql`. Jika skema berubah, perbarui dokumen ini (dan catat perubahan di `database/migrations/`).
 
 Keterangan kolom **Kunci**: `PK` primary key, `FK` foreign key (ke tabel yang disebut), `UK` unique tunggal, `UK gabungan` kolom ini bersama kolom lain harus unik (lihat definisi di `schema.sql`).
 
-## Daftar tabel
+### Daftar tabel
 
 | No | Tabel | Fungsi |
 |---|---|---|
@@ -50,7 +232,7 @@ Keterangan kolom **Kunci**: `PK` primary key, `FK` foreign key (ke tabel yang di
 | 40 | [`transaksi_kas`](#transaksi_kas) | Kas masuk/keluar; kas masuk dicatat setelah pembayaran terverifikasi |
 | 41 | [`warga`](#warga) | Data individu warga. NIK sensitif: samarkan di API, akses terbatas |
 
-## aturan_iuran
+### aturan_iuran
 
 Aturan nominal/periode iuran; tarif bisa beda per RT dan jenis hunian
 
@@ -71,7 +253,7 @@ Aturan nominal/periode iuran; tarif bisa beda per RT dan jenis hunian
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## berkas
+### berkas
 
 Metadata file/lampiran; isi file TIDAK disimpan di database
 
@@ -88,7 +270,7 @@ Metadata file/lampiran; isi file TIDAK disimpan di database
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## bukti_pembayaran
+### bukti_pembayaran
 
 Bukti transfer; akses hanya pihak berwenang
 
@@ -102,7 +284,7 @@ Bukti transfer; akses hanya pihak berwenang
 | `status_verifikasi` | enum('menunggu','diterima','ditolak') | Tidak | menunggu |  |  |
 | `catatan` | varchar(255) | Ya | NULL |  |  |
 
-## cadangan_data
+### cadangan_data
 
 Riwayat pencadangan (F-026). Simpan file backup di luar repository
 
@@ -119,7 +301,7 @@ Riwayat pencadangan (F-026). Simpan file backup di luar repository
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `selesai_pada` | datetime | Ya | NULL |  |  |
 
-## izin_akses
+### izin_akses
 
 Master hak akses rinci per modul/aksi
 
@@ -132,7 +314,7 @@ Master hak akses rinci per modul/aksi
 | `aksi` | enum('create','read','update','delete','approve') | Tidak |  | UK gabungan |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## jawaban_survei
+### jawaban_survei
 
 Jawaban survei; satu jawaban per warga. Bila survei anonim, API tidak boleh menampilkan id_warga
 
@@ -145,7 +327,7 @@ Jawaban survei; satu jawaban per warga. Bila survei anonim, API tidak boleh mena
 | `komentar` | varchar(1000) | Ya | NULL |  |  |
 | `dijawab_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## jenis_surat
+### jenis_surat
 
 Master jenis surat dan templatnya
 
@@ -161,7 +343,7 @@ Master jenis surat dan templatnya
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## kategori_iuran
+### kategori_iuran
 
 Master kategori iuran (kebersihan, keamanan, sosial, ...)
 
@@ -176,7 +358,7 @@ Master kategori iuran (kebersihan, keamanan, sosial, ...)
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## kategori_pengeluaran
+### kategori_pengeluaran
 
 Kategori pengeluaran kas
 
@@ -188,7 +370,7 @@ Kategori pengeluaran kas
 | `aktif` | tinyint(1) | Tidak | 1 |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## kegiatan
+### kegiatan
 
 Agenda kegiatan warga (F-019)
 
@@ -208,7 +390,7 @@ Agenda kegiatan warga (F-019)
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## kehadiran_kegiatan
+### kehadiran_kegiatan
 
 RSVP/absensi kegiatan (opsional)
 
@@ -220,7 +402,7 @@ RSVP/absensi kegiatan (opsional)
 | `status_kehadiran` | enum('akan_hadir','hadir','tidak_hadir') | Tidak | akan_hadir |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## keluarga
+### keluarga
 
 Data keluarga/rumah tangga. No. KK sensitif, batasi akses
 
@@ -238,7 +420,7 @@ Data keluarga/rumah tangga. No. KK sensitif, batasi akses
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## kode_verifikasi
+### kode_verifikasi
 
 Kode OTP registrasi/reset sandi (F-001); tabel tambahan di luar 40 tabel awal
 
@@ -254,7 +436,7 @@ Kode OTP registrasi/reset sandi (F-001); tabel tambahan di luar 40 tabel awal
 | `digunakan_pada` | datetime | Ya | NULL |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## kontak_darurat
+### kontak_darurat
 
 Direktori kontak darurat dan layanan (F-021)
 
@@ -271,7 +453,7 @@ Direktori kontak darurat dan layanan (F-021)
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## kuitansi
+### kuitansi
 
 Kuitansi digital; terbit setelah pembayaran terverifikasi
 
@@ -284,7 +466,7 @@ Kuitansi digital; terbit setelah pembayaran terverifikasi
 | `id_berkas` | bigint(20) unsigned | Ya | NULL | FK → berkas.id | File PDF kuitansi |
 | `diterbitkan_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## log_audit
+### log_audit
 
 Jejak aktivitas penting (F-023). Hanya INSERT; jangan di-UPDATE/DELETE oleh aplikasi
 
@@ -302,7 +484,7 @@ Jejak aktivitas penting (F-023). Hanya INSERT; jangan di-UPDATE/DELETE oleh apli
 | `agen_pengguna` | varchar(255) | Ya | NULL |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## log_notifikasi
+### log_notifikasi
 
 Log pengiriman notifikasi per kanal
 
@@ -317,7 +499,7 @@ Log pengiriman notifikasi per kanal
 | `dikirim_pada` | datetime | Ya | NULL |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## mutasi_warga
+### mutasi_warga
 
 Riwayat mutasi warga (F-005)
 
@@ -333,7 +515,7 @@ Riwayat mutasi warga (F-005)
 | `dicatat_oleh` | bigint(20) unsigned | Ya | NULL | FK → pengguna.id |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## notifikasi
+### notifikasi
 
 Notifikasi aplikasi (F-018) dan pengingat iuran (F-014)
 
@@ -350,7 +532,7 @@ Notifikasi aplikasi (F-018) dan pengingat iuran (F-014)
 | `dibaca_pada` | datetime | Ya | NULL |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## organisasi
+### organisasi
 
 Induk lingkungan/perumahan (multi-organisasi)
 
@@ -365,7 +547,7 @@ Induk lingkungan/perumahan (multi-organisasi)
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## pembayaran
+### pembayaran
 
 Pembayaran tagihan; satu tagihan bisa punya banyak pembayaran/cicilan
 
@@ -386,7 +568,7 @@ Pembayaran tagihan; satu tagihan bisa punya banyak pembayaran/cicilan
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## pengaduan
+### pengaduan
 
 Laporan keluhan/kejadian (F-020)
 
@@ -405,7 +587,7 @@ Laporan keluhan/kejadian (F-020)
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## pengajuan_surat
+### pengajuan_surat
 
 Pengajuan surat online (F-006)
 
@@ -426,7 +608,7 @@ Pengajuan surat online (F-006)
 | `id_berkas` | bigint(20) unsigned | Ya | NULL | FK → berkas.id | File PDF surat hasil cetak |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## pengaturan
+### pengaturan
 
 Konfigurasi per lingkungan: identitas, format nomor surat/kuitansi, preferensi
 
@@ -438,7 +620,7 @@ Konfigurasi per lingkungan: identitas, format nomor surat/kuitansi, preferensi
 | `nilai_pengaturan` | text | Ya | NULL |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## pengguna
+### pengguna
 
 Akun seluruh pengguna
 
@@ -460,7 +642,7 @@ Akun seluruh pengguna
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## pengumuman
+### pengumuman
 
 Pengumuman RT/RW
 
@@ -478,7 +660,7 @@ Pengumuman RT/RW
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## penugasan_pengguna
+### penugasan_pengguna
 
 Penempatan akun ke peran dan wilayah; satu pengguna bisa punya banyak penugasan
 
@@ -496,7 +678,7 @@ Penempatan akun ke peran dan wilayah; satu pengguna bisa punya banyak penugasan
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## peran
+### peran
 
 Master peran pengguna
 
@@ -509,7 +691,7 @@ Master peran pengguna
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## peran_izin_akses
+### peran_izin_akses
 
 Relasi peran dan izin akses
 
@@ -520,7 +702,7 @@ Relasi peran dan izin akses
 | `id_izin_akses` | bigint(20) unsigned | Tidak |  | FK → izin_akses.id, UK gabungan |  |
 | `terbatas` | tinyint(1) | Tidak | 0 |  | 1 = izin bertanda * di matriks (hanya data milik sendiri / wilayahnya sendiri) |
 
-## periode_tagihan
+### periode_tagihan
 
 Periode penagihan; UNIQUE mencegah periode ganda
 
@@ -535,7 +717,7 @@ Periode penagihan; UNIQUE mencegah periode ganda
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## persetujuan_surat
+### persetujuan_surat
 
 Riwayat persetujuan surat (F-007)
 
@@ -549,7 +731,7 @@ Riwayat persetujuan surat (F-007)
 | `catatan` | varchar(500) | Ya | NULL |  |  |
 | `diputuskan_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## rincian_tagihan
+### rincian_tagihan
 
 Komponen tagihan; satu tagihan bisa berisi beberapa kategori iuran
 
@@ -561,7 +743,7 @@ Komponen tagihan; satu tagihan bisa berisi beberapa kategori iuran
 | `deskripsi` | varchar(255) | Ya | NULL |  |  |
 | `nominal` | decimal(15,2) | Tidak |  |  |  |
 
-## rt
+### rt
 
 Data RT; berada di bawah RW
 
@@ -576,7 +758,7 @@ Data RT; berada di bawah RW
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## rw
+### rw
 
 Data RW; satu organisasi punya beberapa RW
 
@@ -590,7 +772,7 @@ Data RW; satu organisasi punya beberapa RW
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `dihapus_pada` | datetime | Ya | NULL |  |  |
 
-## sesi_pengguna
+### sesi_pengguna
 
 Sesi/perangkat aktif pengguna (F-024)
 
@@ -607,7 +789,7 @@ Sesi/perangkat aktif pengguna (F-024)
 | `dicabut_pada` | datetime | Ya | NULL |  | Diisi saat logout / keluar dari perangkat lain |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## survei
+### survei
 
 Survei kepuasan warga (F-022)
 
@@ -623,7 +805,7 @@ Survei kepuasan warga (F-022)
 | `dibuat_oleh` | bigint(20) unsigned | Ya | NULL | FK → pengguna.id |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## tagihan
+### tagihan
 
 Tagihan per keluarga per periode; mendukung bayar sebagian
 
@@ -641,7 +823,7 @@ Tagihan per keluarga per periode; mendukung bayar sebagian
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## tanggapan_pengaduan
+### tanggapan_pengaduan
 
 Histori tindak lanjut pengaduan
 
@@ -653,7 +835,7 @@ Histori tindak lanjut pengaduan
 | `tanggapan` | text | Tidak |  |  |  |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## target_pengumuman
+### target_pengumuman
 
 Target multi-wilayah pengumuman (opsional)
 
@@ -664,7 +846,7 @@ Target multi-wilayah pengumuman (opsional)
 | `id_rw` | bigint(20) unsigned | Ya | NULL | FK → rw.id |  |
 | `id_rt` | bigint(20) unsigned | Ya | NULL | FK → rt.id |  |
 
-## transaksi_kas
+### transaksi_kas
 
 Kas masuk/keluar; kas masuk dicatat setelah pembayaran terverifikasi
 
@@ -683,7 +865,7 @@ Kas masuk/keluar; kas masuk dicatat setelah pembayaran terverifikasi
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
-## warga
+### warga
 
 Data individu warga. NIK sensitif: samarkan di API, akses terbatas
 

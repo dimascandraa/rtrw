@@ -92,6 +92,12 @@ Respons login dan `GET /auth/me` menyertakan daftar `user.permissions` dan `user
 | `GET` | `/resources/wilayah` | Struktur RT/RW sesuai wilayah |
 | `GET` | `/resources/pengaturan` | Pengaturan organisasi sesuai izin |
 | `GET` | `/resources/cadangan-data` | Metadata riwayat backup (tanpa path privat) |
+| `GET` | `/backups/schedule` | Jadwal backup penuh (Super Admin) |
+| `PUT` | `/backups/schedule` | Menyimpan jadwal backup (Super Admin) |
+| `GET` | `/backups` | Daftar file backup terenkripsi yang tersedia (Super Admin) |
+| `POST` | `/backups` | Membuat backup penuh terenkripsi (Super Admin) |
+| `GET` | `/backups/{id}/download` | Mengunduh file backup terenkripsi (Super Admin) |
+| `POST` | `/backups/{id}/restore` | Memulihkan database dari backup (Super Admin) |
 
 Contoh pencarian dan pagination:
 
@@ -111,3 +117,5 @@ Pembuatan tagihan menerima `familyId`, `periodId`, `categoryId`, `amount`, `dueD
 Keluarga yang masih memiliki warga/tagihan tidak dapat dihapus. Warga diarsipkan (bukan dihapus permanen), sedangkan tagihan dibatalkan dan hanya dapat dibatalkan bila belum memiliki pembayaran. Pengumuman/kegiatan menggunakan soft delete. Setiap perubahan bisnis ditulis ke audit log dalam transaksi yang sama.
 
 Setiap resource memiliki izin, batas organisasi/wilayah, dan bentuk data khusus di backend. Akses terbatas yang tidak memiliki filter aman akan mendapat `403 restricted_resource`, bukan daftar global. Ekspor laporan desktop/web mengambil halaman resource `transaksi-kas`, `tagihan`, dan `pembayaran` dengan izin serta batas akses yang sama.
+
+Ekspor CSV web menggunakan resource yang tersedia pada izin akun aktif sehingga filter organisasi, RT/RW, dan akses terbatas tetap diperiksa di server. Backup database penuh, unduhan backup, jadwal, dan pemulihan hanya tersedia untuk `super_admin`. Body `PUT /backups/schedule` berisi `enabled` (boolean), `frequency` (`harian` atau `mingguan`), `time` (`HH:MM`), dan `weekday` (1=Senin sampai 7=Minggu; digunakan untuk jadwal mingguan). Body `POST /backups/{id}/restore` harus menyertakan `confirmation: "PULIHKAN DATABASE"`. Pemulihan mengganti seluruh data tabel aplikasi; UI meminta konfirmasi dan server membuat backup pengaman sebelum melanjutkan. Host harus menjalankan `backend/scripts/run-scheduled-backup.php` setiap menit agar jadwal diproses.

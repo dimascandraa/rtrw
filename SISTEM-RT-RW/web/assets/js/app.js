@@ -214,7 +214,7 @@ const modules = [
     title: "Manajemen Platform",
     short: "M",
     description: "Multi-lingkungan serta ekspor dan backup data.",
-    tables: ["organisasi", "rw", "rt", "cadangan_data", "pengaturan"],
+    tables: ["organisasi", "rw", "rt", "cadangan_data", "jadwal_cadangan", "pengaturan"],
     features: [
       {
         title: "Multi-RT/RW",
@@ -223,8 +223,8 @@ const modules = [
       },
       {
         title: "Ekspor dan backup data",
-        description: "Lihat riwayat pencadangan data yang tersimpan di lokasi privat.",
-        tables: ["cadangan_data"]
+        description: "Ekspor data sesuai izin, atur backup terjadwal, dan pulihkan database.",
+        tables: ["cadangan_data", "jadwal_cadangan"]
       }
     ]
   }
@@ -308,8 +308,10 @@ const featureEndpoints = {
 
 const resourcePermissions = {
   warga: { code: "warga.read", supportsRestrictedAccess: true },
+  keluarga: { code: "keluarga.read", supportsRestrictedAccess: true },
   mutasi: { code: "mutasi_warga.read", supportsRestrictedAccess: true },
   "kategori-iuran": { code: "kategori_iuran.read", supportsRestrictedAccess: false },
+  "periode-tagihan": { code: "tagihan.read", supportsRestrictedAccess: false },
   tagihan: { code: "tagihan.read", supportsRestrictedAccess: true },
   pembayaran: { code: "pembayaran.read", supportsRestrictedAccess: true },
   "transaksi-kas": { code: "laporan_keuangan.read", supportsRestrictedAccess: false },
@@ -324,8 +326,33 @@ const resourcePermissions = {
   peran: { code: "pengguna.read", supportsRestrictedAccess: false },
   "audit-log": { code: "laporan_aktivitas.read", supportsRestrictedAccess: false },
   wilayah: { code: "wilayah.read", supportsRestrictedAccess: false },
+  pengaturan: { code: "pengaturan.read", supportsRestrictedAccess: false },
   "cadangan-data": { code: "pengaturan.read", supportsRestrictedAccess: false }
 };
+
+const exportableResources = [
+  { id: "warga", label: "Data warga" },
+  { id: "keluarga", label: "Data keluarga" },
+  { id: "mutasi", label: "Riwayat mutasi warga" },
+  { id: "kategori-iuran", label: "Kategori iuran" },
+  { id: "periode-tagihan", label: "Periode tagihan", permission: "tagihan.read" },
+  { id: "tagihan", label: "Tagihan" },
+  { id: "pembayaran", label: "Pembayaran" },
+  { id: "transaksi-kas", label: "Transaksi kas" },
+  { id: "jenis-surat", label: "Jenis surat" },
+  { id: "pengajuan-surat", label: "Pengajuan surat" },
+  { id: "survei", label: "Survei" },
+  { id: "pengumuman", label: "Pengumuman" },
+  { id: "kegiatan", label: "Kegiatan" },
+  { id: "pengaduan", label: "Pengaduan" },
+  { id: "kontak-darurat", label: "Kontak darurat" },
+  { id: "pengguna", label: "Pengguna" },
+  { id: "peran", label: "Daftar peran" },
+  { id: "audit-log", label: "Riwayat aktivitas" },
+  { id: "wilayah", label: "Data wilayah" },
+  { id: "pengaturan", label: "Pengaturan" },
+  { id: "cadangan-data", label: "Riwayat backup" }
+];
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -931,6 +958,10 @@ function renderWorkspaceData(module, feature, endpoint) {
 
 function renderFeatureWorkspace(module, feature, featureIndex) {
   const endpoint = resourcePath(module.id, featureIndex);
+  if (module.id === "platform" && featureIndex === 1) {
+    renderBackupWorkspace(module, feature);
+    return;
+  }
   const canExportReports = module.id === "reports" && featureIndex === 1
     && userCanUsePermission(currentUser, "laporan_keuangan.read");
   pageContent.innerHTML = `
@@ -982,6 +1013,238 @@ function renderFeatureWorkspace(module, feature, featureIndex) {
 
   if (isConnectedToApi && endpoint) {
     void loadFeatureData(module, feature, featureIndex, endpoint);
+  }
+}
+
+function getExportableResources() {
+  return exportableResources.filter(({ id, permission }) => {
+    const rule = resourcePermissions[id];
+    return rule && userCanUsePermission(currentUser, permission || rule.code, rule.supportsRestrictedAccess);
+  });
+}
+
+function renderBackupWorkspace(module, feature) {
+  const resources = getExportableResources();
+  const isSuperAdmin = currentUser.roleCode === "super_admin";
+  pageContent.innerHTML = `
+    <section class="page-heading workspace-heading">
+      <div>
+        <button class="section-link workspace-back" type="button" data-page="${module.id}">← Kembali ke ${escapeHtml(module.title)}</button>
+        <p class="eyebrow">${escapeHtml(module.title)} · Ruang kerja fitur</p>
+        <h1>${escapeHtml(feature.title)}</h1>
+        <p>Ekspor mengikuti izin dan wilayah akun. File backup penuh dan pemulihan hanya tersedia untuk Super Admin.</p>
+      </div>
+      <span class="heading-tag">${isConnectedToApi ? "Terhubung ke API" : "Mode demo"}</span>
+    </section>
+    <section class="backup-workspace-grid">
+      <article class="panel workspace-panel backup-panel">
+        <div class="panel-heading">
+          <div><h2>Ekspor data</h2><p>Data diambil melalui API dengan batas izin dan wilayah yang sama.</p></div>
+        </div>
+        <div class="backup-form">
+          <label for="backup-export-resource">Jenis data</label>
+          <select id="backup-export-resource"${!isConnectedToApi || resources.length === 0 ? " disabled" : ""}>
+            ${resources.length
+              ? resources.map(({ id, label }) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join("")
+              : '<option value="">Tidak ada data dengan izin ekspor</option>'}
+          </select>
+          <button class="button button-primary" type="button" data-export-resource${!isConnectedToApi || resources.length === 0 ? " disabled" : ""}>Unduh CSV</button>
+          <p id="backup-export-status" class="registration-note" role="status">File CSV hanya berisi data yang dapat diakses akun ini.</p>
+        </div>
+      </article>
+      <article class="panel workspace-panel backup-panel">
+        <div class="panel-heading">
+          <div><h2>Backup terjadwal</h2><p>Backup terenkripsi dijalankan oleh cron server sesuai jadwal tersimpan.</p></div>
+        </div>
+        ${isSuperAdmin ? `
+          <form id="backup-schedule-form" class="backup-form">
+            <label class="checkbox-label"><input name="enabled" type="checkbox"> <span>Aktifkan backup otomatis</span></label>
+            <label for="backup-frequency">Frekuensi</label>
+            <select id="backup-frequency" name="frequency">
+              <option value="harian">Setiap hari</option>
+              <option value="mingguan">Setiap minggu</option>
+            </select>
+            <label for="backup-weekday">Hari</label>
+            <select id="backup-weekday" name="weekday">
+              <option value="1">Senin</option><option value="2">Selasa</option><option value="3">Rabu</option>
+              <option value="4">Kamis</option><option value="5">Jumat</option><option value="6">Sabtu</option><option value="7">Minggu</option>
+            </select>
+            <label for="backup-time">Waktu server</label>
+            <input id="backup-time" name="time" type="time" value="02:00" required>
+            <div class="backup-actions">
+              <button class="button button-primary" type="submit">Simpan jadwal</button>
+              <button class="button button-secondary" type="button" data-create-backup>Buat backup sekarang</button>
+            </div>
+            <p id="backup-schedule-status" class="registration-note" role="status">Jadwal belum dimuat.</p>
+          </form>
+        ` : '<p class="backup-restricted">Pengaturan jadwal, backup penuh, dan pemulihan hanya dapat dilakukan oleh Super Admin.</p>'}
+      </article>
+      <article class="panel workspace-panel backup-panel backup-history-panel">
+        <div class="panel-heading">
+          <div><h2>Riwayat backup</h2><p>File disimpan di penyimpanan privat server, bukan di web publik.</p></div>
+          <button class="button button-outline" type="button" data-refresh-backups${!isConnectedToApi ? " disabled" : ""}>Muat ulang</button>
+        </div>
+        <div id="backup-history-data" class="resource-data"><div class="empty-state">Memuat riwayat backup...</div></div>
+      </article>
+    </section>
+  `;
+
+  if (isConnectedToApi) {
+    void loadBackupWorkspace();
+  }
+}
+
+function formatFileSize(value) {
+  const size = Number(value);
+  if (!Number.isFinite(size) || size < 0) {
+    return "—";
+  }
+  if (size < 1024) {
+    return `${size} B`;
+  }
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderBackupHistory(rows) {
+  const container = document.querySelector("#backup-history-data");
+  if (!container) {
+    return;
+  }
+  if (!rows.length) {
+    container.innerHTML = '<div class="empty-state">Belum ada riwayat backup pada wilayah yang dapat Anda akses.</div>';
+    return;
+  }
+
+  const canManageBackups = currentUser.roleCode === "super_admin";
+  container.innerHTML = `
+    <div class="resource-table-wrap">
+      <table class="resource-table">
+        <thead><tr><th scope="col">Tanggal</th><th scope="col">Jenis</th><th scope="col">Status</th><th scope="col">Ukuran</th>${canManageBackups ? '<th scope="col">Tindakan</th>' : ""}</tr></thead>
+        <tbody>
+          ${rows.map((row) => {
+            const canRestore = canManageBackups && row.status === "berhasil";
+            return `<tr>
+              <td>${escapeHtml(row.dibuat_pada || "—")}</td>
+              <td>${escapeHtml(row.jenis_cadangan || "—")}</td>
+              <td>${escapeHtml(row.status || "—")}</td>
+              <td>${escapeHtml(formatFileSize(row.ukuran))}</td>
+              ${canManageBackups ? `<td>${canRestore
+                ? `<button class="button button-outline table-action" type="button" data-download-backup="${Number(row.id)}">Unduh</button> <button class="button button-outline table-action" type="button" data-restore-backup="${Number(row.id)}">Pulihkan</button>`
+                : "—"}</td>` : ""}
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function loadBackupWorkspace() {
+  const requestId = ++featureRequestId;
+  const isSuperAdmin = currentUser.roleCode === "super_admin";
+  const historyContainer = document.querySelector("#backup-history-data");
+  try {
+    const [history, schedule] = await Promise.all([
+      isSuperAdmin
+        ? window.RtrwApi.request("/backups?limit=100")
+        : window.RtrwApi.request("/resources/cadangan-data?limit=100"),
+      isSuperAdmin ? window.RtrwApi.request("/backups/schedule") : Promise.resolve(null)
+    ]);
+    if (requestId !== featureRequestId || activeFeature?.moduleId !== "platform") {
+      return;
+    }
+
+    renderBackupHistory(Array.isArray(history.items) ? history.items : []);
+    if (schedule) {
+      const form = document.querySelector("#backup-schedule-form");
+      if (form) {
+        form.elements.enabled.checked = schedule.enabled;
+        form.elements.frequency.value = schedule.frequency;
+        form.elements.weekday.value = String(schedule.weekday);
+        form.elements.time.value = schedule.time;
+        document.querySelector("#backup-schedule-status").textContent = schedule.lastRunAt
+          ? `Backup terakhir dijalankan ${schedule.lastRunAt}.`
+          : "Belum ada backup otomatis yang dijalankan.";
+      }
+    }
+  } catch (error) {
+    if (requestId !== featureRequestId) {
+      return;
+    }
+    if (historyContainer) {
+      historyContainer.innerHTML = `<div class="empty-state resource-error" role="alert">${escapeHtml(error.message)}</div>`;
+    }
+    const status = document.querySelector("#backup-schedule-status");
+    if (status) {
+      status.textContent = error.message;
+      status.classList.add("resource-error");
+    }
+  }
+}
+
+function csvCell(value) {
+  let text = value === null || value === undefined
+    ? ""
+    : typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (/^[\t\r ]*[=+\-@]/.test(text)) {
+    text = `'${text}`;
+  }
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function exportResourceCsv(button) {
+  const selector = document.querySelector("#backup-export-resource");
+  const status = document.querySelector("#backup-export-status");
+  const resource = getExportableResources().find(({ id }) => id === selector?.value);
+  if (!resource) {
+    showToast("Data tersebut tidak tersedia untuk diekspor oleh akun ini.");
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Mengumpulkan data yang dapat diakses...";
+  try {
+    const rows = [];
+    let offset = 0;
+    let hasMore = true;
+    while (hasMore) {
+      const response = await window.RtrwApi.request(`/resources/${resource.id}?limit=100&offset=${offset}`);
+      rows.push(...(Array.isArray(response.items) ? response.items : []));
+      hasMore = Boolean(response.pagination?.hasMore);
+      offset += 100;
+    }
+    if (!rows.length) {
+      status.textContent = "Tidak ada data untuk diekspor.";
+      return;
+    }
+
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+    const content = [
+      columns.map(csvCell).join(","),
+      ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))
+    ].join("\r\n");
+    const filename = `rtrw-${resource.id}-${new Date().toISOString().slice(0, 10)}.csv`;
+    saveBlob(new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8" }), filename);
+    status.textContent = `${rows.length} baris data berhasil diekspor.`;
+  } catch (error) {
+    status.textContent = error.message;
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1318,6 +1581,78 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  const resourceExportButton = target.closest("[data-export-resource]");
+  if (resourceExportButton) {
+    void exportResourceCsv(resourceExportButton);
+    return;
+  }
+
+  if (target.closest("[data-refresh-backups]")) {
+    void loadBackupWorkspace();
+    return;
+  }
+
+  const createBackupButton = target.closest("[data-create-backup]");
+  if (createBackupButton) {
+    if (!window.confirm("Buat backup terenkripsi untuk seluruh database sekarang?")) {
+      return;
+    }
+    createBackupButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request("/backups", {
+        method: "POST",
+        body: {},
+        timeoutMs: 300000
+      });
+      showToast(`Backup berhasil dibuat (${formatFileSize(result.backup.size)}).`);
+      await loadBackupWorkspace();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      createBackupButton.disabled = false;
+    }
+    return;
+  }
+
+  const downloadBackupButton = target.closest("[data-download-backup]");
+  if (downloadBackupButton) {
+    downloadBackupButton.disabled = true;
+    try {
+      const backupId = Number(downloadBackupButton.dataset.downloadBackup);
+      const blob = await window.RtrwApi.download(`/backups/${backupId}/download`);
+      saveBlob(blob, `rtrw-backup-${backupId}.json.enc`);
+      showToast("Backup terenkripsi berhasil diunduh.");
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      downloadBackupButton.disabled = false;
+    }
+    return;
+  }
+
+  const restoreBackupButton = target.closest("[data-restore-backup]");
+  if (restoreBackupButton) {
+    const backupId = Number(restoreBackupButton.dataset.restoreBackup);
+    if (!window.confirm(`Pemulihan dari backup #${backupId} akan mengganti seluruh data aktif dalam database. Backup pengaman akan dibuat terlebih dahulu. Lanjutkan?`)) {
+      return;
+    }
+    restoreBackupButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request(`/backups/${backupId}/restore`, {
+        method: "POST",
+        body: { confirmation: "PULIHKAN DATABASE" },
+        timeoutMs: 300000
+      });
+      showToast(result.message || "Database berhasil dipulihkan.");
+      window.setTimeout(() => window.location.reload(), 1500);
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      restoreBackupButton.disabled = false;
+    }
+    return;
+  }
+
   const approvalButton = target.closest("[data-approve-registration]");
   if (approvalButton) {
     if (!window.confirm("Setujui pendaftaran ini sebagai akun Warga?")) {
@@ -1517,6 +1852,30 @@ pageContent.addEventListener("submit", async (event) => {
     return;
   }
   event.preventDefault();
+
+  if (form.id === "backup-schedule-form") {
+    const submitButton = form.querySelector("button[type=submit]");
+    submitButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request("/backups/schedule", {
+        method: "PUT",
+        body: {
+          enabled: form.elements.enabled.checked,
+          frequency: form.elements.frequency.value,
+          weekday: Number(form.elements.weekday.value),
+          time: form.elements.time.value
+        }
+      });
+      document.querySelector("#backup-schedule-status").textContent = "Jadwal backup berhasil disimpan.";
+      showToast(result.message || "Jadwal backup berhasil disimpan.");
+    } catch (error) {
+      document.querySelector("#backup-schedule-status").textContent = error.message;
+      showToast(error.message);
+    } finally {
+      submitButton.disabled = false;
+    }
+    return;
+  }
 
   if (form.id === "letter-request-form") {
     const submitButton = form.querySelector("button[type=submit]");

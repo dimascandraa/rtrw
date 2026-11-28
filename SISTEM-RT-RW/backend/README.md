@@ -4,11 +4,17 @@ Backend ini memakai PHP native dan PDO MySQL tanpa framework. Database hanya dia
 
 ## Menjalankan lokal
 
-Persyaratan: PHP 7.4+ dengan ekstensi `pdo_mysql`, dan MySQL/MariaDB.
+Persyaratan: PHP 7.4+ dengan ekstensi `pdo_mysql` dan `openssl`, serta MySQL/MariaDB.
 
 1. Salin `backend/.env.example` menjadi `backend/.env`, lalu sesuaikan kredensial MySQL.
-2. Buat database dengan mengimpor `database/migrations/schema.sql`, lalu `database/migrations/seed.sql` melalui phpMyAdmin atau MySQL.
-3. Dari folder `SISTEM-RT-RW`, jalankan:
+2. Buat kunci enkripsi backup baru, lalu isi `BACKUP_ENCRYPTION_KEY` di `backend/.env`. Kunci harus berupa 64 karakter heksadesimal; simpan salinan kunci secara aman dan terpisah dari server.
+
+   ```powershell
+   php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+   ```
+
+3. Buat database dengan mengimpor `database/migrations/schema.sql`, lalu `database/migrations/seed.sql` melalui phpMyAdmin atau MySQL. Untuk database lama, jalankan `database/migrations/001_jadwal_cadangan.sql` satu kali.
+4. Dari folder `SISTEM-RT-RW`, jalankan:
 
    ```powershell
    php -S 127.0.0.1:8000 -t web backend/public/router.php
@@ -64,6 +70,12 @@ Semua respons JSON menggunakan format `{ "data": ... }` atau `{ "error": { "code
 | `GET` | `/api/v1/announcements?limit=5` | Pengumuman yang terlihat di wilayah pengguna |
 | `GET` | `/api/v1/notifications?limit=5` | Notifikasi milik pengguna dan jumlah yang belum dibaca |
 | `GET` | `/api/v1/resources/{resource}` | Daftar data fitur dengan izin dan batas wilayah |
+| `GET` | `/api/v1/backups/schedule` | Membaca jadwal backup (Super Admin) |
+| `PUT` | `/api/v1/backups/schedule` | Menyimpan jadwal harian/mingguan (Super Admin) |
+| `GET` | `/api/v1/backups` | Daftar file backup terenkripsi yang tersedia (Super Admin) |
+| `POST` | `/api/v1/backups` | Membuat backup penuh terenkripsi sekarang (Super Admin) |
+| `GET` | `/api/v1/backups/{id}/download` | Mengunduh file backup terenkripsi (Super Admin) |
+| `POST` | `/api/v1/backups/{id}/restore` | Memulihkan database dari backup (Super Admin) |
 
 Body login:
 
@@ -86,3 +98,15 @@ Registrasi harus menggunakan nomor telepon yang sama dengan data warga aktif. Pe
 Ekspor laporan PDF/Excel membaca resource kas, tagihan, dan pembayaran melalui API dengan batas izin dan wilayah. API operasi tulis memvalidasi organisasi/wilayah, izin, status transaksi, dan menulis audit log. NIK dan nomor KK tidak dikembalikan pada resource umum; hindari menaruh data tersebut pada log.
 
 Operasi tulis hanya tersedia pada endpoint spesifik yang memvalidasi data, izin, organisasi/wilayah, audit log, dan transaksi bisnis. Jangan menambah operasi tulis generik ke tabel.
+
+### Ekspor, backup terjadwal, dan pemulihan
+
+Ekspor CSV pada web hanya mengambil resource yang diizinkan untuk akun aktif; endpoint resource tetap menerapkan batas organisasi/wilayah dan akses terbatas. File backup penuh mencakup tabel database aplikasi, dienkripsi dengan AES-256-GCM, dan disimpan di `backend/storage/backups` di luar web root. Pemulihan hanya untuk Super Admin, memeriksa kecocokan struktur tabel, membuat backup pengaman terlebih dahulu, lalu mengganti data aplikasi dalam transaksi. Pemulihan dapat mengakhiri sesi login yang tidak ada pada backup terpilih. Jangan kehilangan atau mengganti `BACKUP_ENCRYPTION_KEY`: file backup tidak dapat dibuka tanpa kunci yang sama.
+
+Jadwal hanya berjalan jika host menjalankan skrip backend setiap menit. Contoh cron Linux:
+
+```cron
+* * * * * /usr/bin/php /path/to/SISTEM-RT-RW/backend/scripts/run-scheduled-backup.php
+```
+
+Di Windows, buat tugas Task Scheduler yang menjalankan `php.exe` dengan argumen path lengkap ke `backend\scripts\run-scheduled-backup.php`, berulang setiap satu menit. Kegagalan backup dicatat pada log PHP/server dan status riwayat backup.

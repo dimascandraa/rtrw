@@ -29,6 +29,12 @@ try {
 } catch (PDOException $exception) {
     error_log('Sistem RT/RW database query failed: ' . $exception->getMessage());
     jsonError(500, 'database_error', 'Permintaan database gagal diproses.');
+} catch (BackupOperationException $exception) {
+    error_log('Sistem RT/RW backup operation failed: ' . $exception->getMessage());
+    jsonError(500, 'backup_failed', 'Backup tidak dapat dibuat. Periksa konfigurasi dan log server.');
+} catch (BackupRestoreException $exception) {
+    error_log('Sistem RT/RW backup restore operation failed: ' . $exception->getMessage());
+    jsonError(500, 'restore_failed', 'Pemulihan gagal dan perubahan database dibatalkan.');
 } catch (RuntimeException $exception) {
     error_log('Sistem RT/RW configuration error: ' . $exception->getMessage());
     jsonError(500, 'configuration_error', 'Konfigurasi backend tidak valid. Periksa backend/.env.');

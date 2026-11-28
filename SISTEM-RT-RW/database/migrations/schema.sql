@@ -815,6 +815,20 @@ CREATE TABLE cadangan_data (
   CONSTRAINT fk_cadangan_pembuat FOREIGN KEY (dibuat_oleh) REFERENCES pengguna (id)
 ) ENGINE=InnoDB COMMENT='Riwayat pencadangan (F-026). Simpan file backup di luar repository';
 
+-- 41. jadwal_cadangan --------------------------------------------------
+CREATE TABLE jadwal_cadangan (
+  id                       TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  aktif                    TINYINT(1) NOT NULL DEFAULT 0,
+  frekuensi                ENUM('harian','mingguan') NOT NULL DEFAULT 'harian',
+  waktu                    TIME NOT NULL DEFAULT '02:00:00',
+  hari_dalam_minggu        TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '1=Senin hingga 7=Minggu; digunakan untuk frekuensi mingguan',
+  terakhir_dijalankan_pada DATETIME NULL,
+  diperbarui_pada          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT ck_jadwal_cadangan_singleton CHECK (id = 1),
+  CONSTRAINT ck_jadwal_cadangan_hari CHECK (hari_dalam_minggu BETWEEN 1 AND 7)
+) ENGINE=InnoDB COMMENT='Jadwal backup penuh global; dijalankan oleh backend/scripts/run-scheduled-backup.php';
+
 -- =====================================================================
 -- H. VIEW BANTU
 -- =====================================================================

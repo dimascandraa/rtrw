@@ -114,6 +114,7 @@ Skema DBML saat ini memuat **41 tabel** yang dikelompokkan berdasarkan fungsi be
 | `log_audit` | Jejak aktivitas penting dan perubahan data |
 | `pengaturan` | Pengaturan aplikasi pada tingkat organisasi |
 | `cadangan_data` | Riwayat proses pencadangan database atau data organisasi |
+| `jadwal_cadangan` | Jadwal global backup harian atau mingguan yang dijalankan oleh cron server |
 
 ## 5. Aturan dan Konvensi Database
 
@@ -300,6 +301,20 @@ Riwayat pencadangan (F-026). Simpan file backup di luar repository
 | `dibuat_oleh` | bigint(20) unsigned | Ya | NULL | FK → pengguna.id | NULL = dijalankan terjadwal |
 | `dibuat_pada` | datetime | Tidak | current_timestamp() |  |  |
 | `selesai_pada` | datetime | Ya | NULL |  |  |
+
+### jadwal_cadangan
+
+Jadwal backup penuh global yang diproses oleh `backend/scripts/run-scheduled-backup.php`.
+
+| Kolom | Tipe | Null | Default | Kunci | Keterangan |
+|---|---|---|---|---|---|
+| `id` | tinyint(3) unsigned | Tidak | 1 | PK | Singleton, hanya baris `id = 1` |
+| `aktif` | tinyint(1) | Tidak | 0 |  |  |
+| `frekuensi` | enum('harian','mingguan') | Tidak | harian |  |  |
+| `waktu` | time | Tidak | 02:00:00 |  | Zona waktu mengikuti `APP_TIMEZONE` |
+| `hari_dalam_minggu` | tinyint(3) unsigned | Tidak | 1 |  | 1=Senin hingga 7=Minggu; dipakai untuk jadwal mingguan |
+| `terakhir_dijalankan_pada` | datetime | Ya | NULL |  | Mencegah backup ganda dalam satu periode |
+| `diperbarui_pada` | datetime | Tidak | current_timestamp() |  |  |
 
 ### izin_akses
 

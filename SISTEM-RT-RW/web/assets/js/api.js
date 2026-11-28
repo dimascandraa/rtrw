@@ -81,5 +81,39 @@
     return payload.data;
   }
 
-  window.RtrwApi = { request, ApiError };
+  async function download(path) {
+    let response;
+    try {
+      response = await fetch(`${apiBaseUrl}${path}`, {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/octet-stream, application/json" }
+      });
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new Error("Tidak dapat terhubung ke API. Periksa server dan koneksi.");
+      }
+      throw error;
+    }
+
+    if (!response.ok) {
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch (error) {
+        throw new Error("API mengirim respons unduhan yang tidak valid.");
+      }
+      const apiError = payload && payload.error ? payload.error : {};
+      throw new ApiError(
+        apiError.message || "Unduhan dari API gagal.",
+        response.status,
+        apiError.code || "api_error"
+      );
+    }
+
+    return response.blob();
+  }
+
+  window.RtrwApi = { request, download, ApiError };
 })();

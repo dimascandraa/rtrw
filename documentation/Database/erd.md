@@ -450,6 +450,14 @@ erDiagram
     BIGINT id_organisasi FK
     BIGINT dibuat_oleh FK
   }
+  jadwal_cadangan {
+    TINYINT id PK
+    TINYINT aktif
+    ENUM frekuensi
+    TIME waktu
+    TINYINT hari_dalam_minggu
+    DATETIME terakhir_dijalankan_pada
+  }
   organisasi |o--o{ cadangan_data : "id_organisasi"
   pengguna |o--o{ cadangan_data : "dibuat_oleh"
   pengguna |o--o{ log_audit : "id_pengguna"

@@ -43,7 +43,7 @@ function applyCorsHeaders(array $configuration): void
 
     header('Access-Control-Allow-Origin: ' . $origin);
     header('Access-Control-Allow-Credentials: true');
-    header('Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS');
+    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: Accept, Authorization, Content-Type');
     header('Access-Control-Max-Age: 600');
     header('Vary: Origin');

@@ -7,7 +7,7 @@ Database MySQL tunggal untuk Web, Mobile, dan Desktop. Hanya **Backend (PHP)** y
 | DBMS | MySQL 5.7+ / 8 atau MariaDB 10.4+ (XAMPP) |
 | Nama database | `sistem_rt_rw` |
 | Charset | `utf8mb4` (`utf8mb4_unicode_ci`), engine InnoDB |
-| Isi | 41 tabel + 1 view (`v_saldo_kas`) |
+| Isi | 42 tabel + 1 view (`v_saldo_kas`) |
 
 ## Isi folder
 
@@ -31,6 +31,12 @@ Dokumentasi: [`documentation/ERD/erd.md`](../documentation/ERD/erd.md) (diagram)
 ```bash
 mysql -u root -p < database/schema.sql
 mysql -u root -p sistem_rt_rw < database/seed.sql
+```
+
+Jika database sudah dibuat dari schema sebelumnya, jalankan migrasi baru satu kali:
+
+```bash
+mysql -u root -p sistem_rt_rw < database/migrations/001_jadwal_cadangan.sql
 ```
 
 ### Mengulang dari nol

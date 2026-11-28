@@ -1475,6 +1475,80 @@ input:focus-visible {
   font-size: 10px;
 }
 
+.backup-workspace-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.backup-panel {
+  min-width: 0;
+}
+
+.backup-panel .panel-heading {
+  min-height: 72px;
+}
+
+.backup-panel .panel-heading h2 {
+  font-size: 14px;
+}
+
+.backup-panel .panel-heading p {
+  font-size: 11px;
+}
+
+.backup-form {
+  display: grid;
+  gap: 9px;
+  padding: 16px 18px 18px;
+}
+
+.backup-form > label:not(.checkbox-label) {
+  color: var(--ink-700);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.backup-form select,
+.backup-form input[type="time"] {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink-900);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.backup-form .registration-note {
+  margin: 0;
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.backup-restricted {
+  margin: 0;
+  padding: 16px 18px;
+  color: var(--ink-500);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.backup-history-panel {
+  grid-column: 1 / -1;
+}
+
+.backup-history-panel > .panel-heading {
+  padding: 14px 18px;
+}
+
 .export-note {
   margin: 0;
   padding: 0 18px 12px;
@@ -1728,6 +1802,14 @@ body[data-theme="dark"] .chart-bar.expense {
 }
 
 @media (max-width: 760px) {
+  .backup-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .backup-history-panel {
+    grid-column: auto;
+  }
+
   .login-screen {
     display: block;
     background: var(--canvas);

@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/controllers/AccountController.php';
 require_once dirname(__DIR__) . '/controllers/LetterController.php';
 require_once dirname(__DIR__) . '/controllers/OperationController.php';
 require_once dirname(__DIR__) . '/controllers/ContentController.php';
+require_once dirname(__DIR__) . '/controllers/BackupController.php';
 
 function dispatchApi(PDO $connection, array $configuration): void
 {
@@ -44,6 +45,24 @@ function dispatchApi(PDO $connection, array $configuration): void
     }
     if ($route === 'auth/password' && $method === 'POST') {
         changeAccountPassword($connection);
+    }
+    if ($route === 'backups/schedule' && $method === 'GET') {
+        backupSchedule($connection);
+    }
+    if ($route === 'backups/schedule' && $method === 'PUT') {
+        updateBackupSchedule($connection, authenticatedUser($connection));
+    }
+    if ($route === 'backups' && $method === 'POST') {
+        runBackupNow($connection, authenticatedUser($connection));
+    }
+    if ($route === 'backups' && $method === 'GET') {
+        listBackups($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Abackups\/([1-9][0-9]*)\/download\z/', $route, $backupMatch) === 1 && $method === 'GET') {
+        downloadBackup($connection, authenticatedUser($connection), (int) $backupMatch[1]);
+    }
+    if (preg_match('/\Abackups\/([1-9][0-9]*)\/restore\z/', $route, $backupMatch) === 1 && $method === 'POST') {
+        restoreBackup($connection, authenticatedUser($connection), (int) $backupMatch[1]);
     }
     if ($route === 'registrations/pending' && $method === 'GET') {
         pendingRegistrations($connection, authenticatedUser($connection));
@@ -127,6 +146,8 @@ function dispatchApi(PDO $connection, array $configuration): void
         'auth/me' => ['GET'],
         'auth/profile' => ['PATCH'],
         'auth/password' => ['POST'],
+        'backups/schedule' => ['GET', 'PUT'],
+        'backups' => ['GET', 'POST'],
         'registrations/pending' => ['GET'],
         'letters' => ['POST'],
         'dashboard/summary' => ['GET'],
@@ -141,6 +162,12 @@ function dispatchApi(PDO $connection, array $configuration): void
         $knownRoutes[$route] = ['GET'];
     }
     if (preg_match('/\Aregistrations\/[1-9][0-9]*\/approve\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Abackups\/[1-9][0-9]*\/download\z/', $route) === 1) {
+        $knownRoutes[$route] = ['GET'];
+    }
+    if (preg_match('/\Abackups\/[1-9][0-9]*\/restore\z/', $route) === 1) {
         $knownRoutes[$route] = ['POST'];
     }
     if (preg_match('/\Aletters\/[1-9][0-9]*\/decision\z/', $route) === 1) {

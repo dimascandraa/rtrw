@@ -12,7 +12,8 @@ Folder ini berisi rancangan antarmuka (UI/UX) **Sistem Informasi RT/RW** milik k
 4. [Bagian A: Login, Beranda, dan Menu Modul](#4-bagian-a-login-beranda-dan-menu-modul)
 5. [Bagian B: Tampilan Fitur di Dalam Menu](#5-bagian-b-tampilan-fitur-di-dalam-menu)
 6. [Bagian C: Flowchart](#6-bagian-c-flowchart)
-7. [Catatan](#7-catatan)
+7. [Bagian D: Sitemap dan Navigasi per Role](#7-bagian-d-sitemap-dan-navigasi-per-role)
+8. [Catatan](#8-catatan)
 
 ---
 
@@ -69,8 +70,11 @@ UI-UX/
 │   ├── 09-registrasi-akses/
 │   ├── 10-keamanan-akun/
 │   └── 11-manajemen-platform/
-└── 03-flowchart/                  (alur sistem dalam Mermaid)
-    └── flowchart.md
+├── 03-flowchart/                  (alur sistem dalam Mermaid)
+│   └── flowchart.md
+└── 04-sitemap-navigasi/           (sitemap dan navigasi per role)
+    └── sitemap-navigasi-role.md
+
 ```
 
 Nama file diawali nomor urut dan diakhiri `terang` atau `gelap`.
@@ -492,7 +496,26 @@ flowchart TD
 **Flowchart lengkap:** alur tiap modul dan tiap fitur ada di [03-flowchart/flowchart.md](./03-flowchart/flowchart.md).
  
 ---
-## 7. Catatan
+## 7. Bagian D: Sitemap dan Navigasi per Role
+
+Sitemap memuat peta seluruh halaman sistem, sedangkan navigasi per role menunjukkan menu dan fitur yang terlihat oleh tiap peran. Desain pada Bagian A dan B memperlihatkan tampilan admin (semua menu), sedangkan peran lain melihat sebagian menu.
+
+| Peran | Gambaran akses |
+|---|---|
+| Warga | Tagihan dan pembayaran sendiri, surat, pengumuman, laporan, kegiatan |
+| Bendahara | Keuangan, dashboard, dan laporan |
+| Pengurus | Data warga, surat, pengumuman, kegiatan, laporan keluhan |
+| Ketua RT/RW | Seperti Pengurus, ditambah persetujuan surat dan pemantauan keuangan |
+| Admin Perumahan | Hampir seluruh menu pada satu organisasi |
+| Super Admin | Seluruh menu dan seluruh organisasi |
+
+**Dokumen lengkap:** [04-sitemap-navigasi/sitemap-navigasi-role.md](./04-sitemap-navigasi/sitemap-navigasi-role.md)
+
+> Pembagian akses adalah usulan awal dan perlu disepakati tim.
+
+---
+
+## 8. Catatan
 
 1. **Status:** semua gambar adalah **draft desain**, bukan tampilan final. Warna, tata letak, dan istilah masih bisa berubah mengikuti masukan kelompok atau dosen.
 2. **Cakupan tahap ini:** login, beranda, dan 11 halaman modul (menu). Tampilan isi 26 fitur di dalam modul **belum dirancang** dan akan menyusul.
@@ -507,4 +530,5 @@ flowchart TD
 | Tahap | Isi | Status |
 |---|---|---|
 | 1 | Login, beranda, dan 11 modul (terang dan gelap) | Selesai |
-| 2 | Tampilan isi tiap fitur (26 fitur) | Direncanakan |
+| 2 | Tampilan isi tiap fitur (26 fitur) | Selesai |
+| 3 | Sitemap dan navigasi per role | Selesai |

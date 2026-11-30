@@ -31,10 +31,9 @@ Folder ini berisi rancangan antarmuka (UI/UX) **Sistem Informasi RT/RW** milik k
 
 | Kebutuhan | Tools |
 |---|---|
-| Perancangan awal dan prototipe | Claude (Anthropic), untuk menurunkan modul, fitur, dan ERD menjadi layar desain |
-| Prototipe tampilan | HTML, CSS, dan JavaScript (tanpa framework) |
+| Penyusunan draf desain | Claude (asisten AI dari Anthropic) sebagai alat bantu menyusun draf desain dari modul, fitur, dan ERD. Hasilnya ditinjau dan disesuaikan oleh tim |
+| Pembuatan gambar desain | Draf tampilan dibuat dengan HTML, CSS, dan JavaScript di browser, lalu diambil gambarnya (screenshot). Kode ini hanya untuk membuat gambar desain, bukan kode frontend final proyek |
 | Font | Plus Jakarta Sans (Google Fonts) |
-| Pengambilan gambar | Screenshot halaman prototipe pada layar desktop |
 | Acuan | `erd.md` (diagram Mermaid dari `database/schema.sql`) dan tabel modul serta fitur |
 | Dokumentasi | GitHub (Markdown) |
 

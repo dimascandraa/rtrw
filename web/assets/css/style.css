@@ -36,7 +36,9 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
 }
 
@@ -46,7 +48,9 @@ button {
 
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid rgba(61, 118, 101, 0.35);
   outline-offset: 2px;
 }
@@ -1585,6 +1589,82 @@ input:focus-visible {
   grid-row: 1 / span 2;
 }
 
+.workspace-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.workspace-form {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.workspace-form h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.workspace-form label,
+.form-field-row label {
+  color: var(--ink-700);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.workspace-form input,
+.workspace-form select,
+.workspace-form textarea {
+  width: 100%;
+  min-height: 39px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink-900);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.workspace-form textarea {
+  min-height: 86px;
+  resize: vertical;
+}
+
+.workspace-form .button {
+  justify-self: start;
+  margin-top: 5px;
+}
+
+.workspace-form .registration-note {
+  margin: 0;
+}
+
+.workspace-form .form-help {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 11px;
+}
+
+.form-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.form-field-row > div {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
 .table-action {
   min-height: 30px;
   padding: 0 9px;
@@ -2020,6 +2100,10 @@ body[data-theme="dark"] .chart-bar.expense {
 
   .resource-search {
     width: 100%;
+  }
+
+  .form-field-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .topbar-context .context-divider,

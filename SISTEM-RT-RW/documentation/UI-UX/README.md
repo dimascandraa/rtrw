@@ -518,7 +518,7 @@ Sitemap memuat peta seluruh halaman sistem, sedangkan navigasi per role menunjuk
 ## 8. Catatan
 
 1. **Status:** semua gambar adalah **draft desain**, bukan tampilan final. Warna, tata letak, dan istilah masih bisa berubah mengikuti masukan kelompok atau dosen.
-2. **Cakupan tahap ini:** login, beranda, dan 11 halaman modul (menu). Tampilan isi 26 fitur di dalam modul **belum dirancang** dan akan menyusul.
+2. **Cakupan tahap ini:** login, beranda, dan 11 halaman modul (menu). Tampilan isi 26 fitur di dalam modul.
 3. **Mode tampilan:** setiap halaman tersedia dalam mode terang dan gelap.
 4. **Ukuran gambar:** diambil dalam tampilan desktop. Pada layar kecil, sidebar akan berubah menjadi menu geser.
 5. **Data contoh:** nama pengguna (Admin RT) dan wilayah (RT 03 / RW 05) hanya contoh.

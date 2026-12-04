@@ -48,15 +48,30 @@ Semua respons JSON menggunakan format `{ "data": ... }` atau `{ "error": { "code
 | `POST` | `/api/v1/auth/password` | Mengganti kata sandi dengan verifikasi kata sandi saat ini |
 | `GET` | `/api/v1/registrations/pending` | Daftar registrasi yang dapat ditinjau admin/Ketua RW/Ketua RT |
 | `POST` | `/api/v1/registrations/{id}/approve` | Menyetujui akun sebagai Warga dan menghubungkannya ke data warga |
+| `POST` | `/api/v1/registrations/{id}/reject` | Menolak dan menonaktifkan pendaftaran sesuai wilayah |
+| `PATCH` | `/api/v1/users/{id}/assignment` | Mengubah peran dan penugasan wilayah sesuai izin |
+| `POST` | `/api/v1/sessions/{id}/revoke` | Mencabut sesi perangkat lain milik pengguna aktif |
 | `POST` | `/api/v1/letters` | Mengirim pengajuan surat milik warga yang sedang masuk |
 | `POST` | `/api/v1/letters/{id}/decision` | Menyetujui atau menolak pengajuan sesuai wilayah |
 | `POST` | `/api/v1/families` | Membuat data keluarga |
 | `PATCH` | `/api/v1/families/{id}` | Mengubah data keluarga |
 | `DELETE` | `/api/v1/families/{id}` | Mengarsipkan keluarga yang belum memiliki warga/tagihan |
 | `POST` | `/api/v1/residents` | Menambahkan warga ke keluarga |
+| `POST` | `/api/v1/mutations` | Mencatat mutasi warga sesuai wilayah |
 | `PATCH` | `/api/v1/residents/{id}` | Mengubah profil warga tanpa mengubah NIK |
 | `DELETE` | `/api/v1/residents/{id}` | Menonaktifkan dan mengarsipkan warga |
 | `POST` | `/api/v1/invoices` | Membuat tagihan beserta rincian kategori |
+| `POST` | `/api/v1/billing-periods` | Membuat dan menerbitkan periode tagihan |
+| `POST` | `/api/v1/invoices/generate` | Membuat tagihan dari aturan aktif untuk keluarga dalam cakupan akun |
+| `POST` | `/api/v1/fee-categories` | Membuat kategori iuran |
+| `PATCH` | `/api/v1/fee-categories/{id}` | Mengubah kategori iuran |
+| `DELETE` | `/api/v1/fee-categories/{id}` | Menonaktifkan kategori iuran |
+| `POST` | `/api/v1/fee-rules` | Membuat aturan tarif berdasarkan kategori/wilayah |
+| `PATCH` | `/api/v1/fee-rules/{id}` | Mengubah nominal/tanggal jatuh tempo aturan |
+| `DELETE` | `/api/v1/fee-rules/{id}` | Menonaktifkan aturan tarif dalam cakupan akun |
+| `POST` | `/api/v1/payments` | Mencatat pembayaran; warga hanya dapat membayar tagihan keluarganya |
+| `GET` | `/api/v1/payments/{id}/receipt` | Mengambil kuitansi pembayaran yang sudah diverifikasi |
+| `POST` | `/api/v1/cash-transactions` | Mencatat transaksi kas masuk/keluar sesuai izin keuangan |
 | `PATCH` | `/api/v1/invoices/{id}` | Mengubah tagihan tanpa riwayat pembayaran |
 | `DELETE` | `/api/v1/invoices/{id}` | Membatalkan tagihan yang belum memiliki pembayaran |
 | `POST` | `/api/v1/payments/{id}/decision` | Memverifikasi atau menolak pembayaran |
@@ -66,9 +81,16 @@ Semua respons JSON menggunakan format `{ "data": ... }` atau `{ "error": { "code
 | `POST` | `/api/v1/activities` | Membuat kegiatan |
 | `PATCH` | `/api/v1/activities/{id}` | Mengubah kegiatan |
 | `DELETE` | `/api/v1/activities/{id}` | Mengarsipkan kegiatan |
+| `POST` | `/api/v1/activities/{id}/attendance` | Menyimpan konfirmasi kehadiran warga untuk kegiatan |
+| `POST` | `/api/v1/surveys/{id}/responses` | Menyimpan atau memperbarui jawaban survei warga |
+| `POST` | `/api/v1/complaints` | Mengirim pengaduan milik warga yang terhubung ke akun |
+| `POST` | `/api/v1/complaints/{id}/decision` | Memperbarui status dan tanggapan pengaduan sesuai wilayah |
 | `GET` | `/api/v1/dashboard/summary` | Statistik warga, keluarga, tagihan, dan kas |
+| `GET` | `/api/v1/reports/cash-flow` | Rekap arus kas enam bulan; tidak menampilkan agregat ke akses terbatas |
 | `GET` | `/api/v1/announcements?limit=5` | Pengumuman yang terlihat di wilayah pengguna |
 | `GET` | `/api/v1/notifications?limit=5` | Notifikasi milik pengguna dan jumlah yang belum dibaca |
+| `POST` | `/api/v1/notifications/{id}/read` | Menandai notifikasi milik pengguna sebagai dibaca |
+| `POST` | `/api/v1/notifications/read-all` | Menandai semua notifikasi milik pengguna sebagai dibaca |
 | `GET` | `/api/v1/resources/{resource}` | Daftar data fitur dengan izin dan batas wilayah |
 | `GET` | `/api/v1/backups/schedule` | Membaca jadwal backup (Super Admin) |
 | `PUT` | `/api/v1/backups/schedule` | Menyimpan jadwal harian/mingguan (Super Admin) |
@@ -94,6 +116,8 @@ Untuk aplikasi web lintas origin, isi `APP_CORS_ALLOWED_ORIGINS` pada `backend/.
 Endpoint data memeriksa izin pada `peran_izin_akses`/`izin_akses`, membatasi query berdasarkan organisasi/wilayah, dan menolak data yang tidak aman untuk akses terbatas. Daftar resource, filter, dan format respons ada di [`documentation/API/README.md`](../documentation/API/README.md). Endpoint API mengembalikan error generik dan detail teknis hanya dicatat pada log server.
 
 Registrasi harus menggunakan nomor telepon yang sama dengan data warga aktif. Pendaftar tidak dapat masuk atau memilih peran sebelum admin, Ketua RW, atau Ketua RT menyetujuinya. Persetujuan hanya mengaktifkan peran Warga dan menghubungkan akun berdasarkan telepon; perubahan peran tidak dapat dilakukan sendiri dari profil. Kata sandi memakai hash `password_hash()`, dan perubahan kata sandi mencabut sesi lain milik pengguna.
+
+Pengurus yang berwenang dapat menolak pendaftaran sesuai wilayah; akun yang ditolak dinonaktifkan. Penetapan peran memeriksa izin dan wilayah, melarang Admin RW menetapkan peran Super Admin/Admin RW, dan membatasi Super Admin hanya kepada Super Admin. Pengguna hanya dapat mencabut sesi perangkat lain miliknya sendiri; sesi yang sedang digunakan tidak dapat dicabut dari endpoint tersebut.
 
 Ekspor laporan PDF/Excel membaca resource kas, tagihan, dan pembayaran melalui API dengan batas izin dan wilayah. API operasi tulis memvalidasi organisasi/wilayah, izin, status transaksi, dan menulis audit log. NIK dan nomor KK tidak dikembalikan pada resource umum; hindari menaruh data tersebut pada log.
 

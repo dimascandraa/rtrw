@@ -44,8 +44,32 @@ function listResource(PDO $connection, array $user, string $resource): void
             'permission' => 'kategori_iuran.read',
             'organization' => 'c.id_organisasi',
             'search' => ['c.nama', 'c.jenis_iuran', 'c.deskripsi'],
-            'query' => 'SELECT c.id, c.nama, c.jenis_iuran, c.deskripsi, c.aktif
+            'query' => 'SELECT c.id, c.id_organisasi, c.nama, c.jenis_iuran, c.deskripsi, c.aktif
                 FROM kategori_iuran c WHERE 1 = 1',
+        ],
+        'aturan-iuran' => [
+            'permission' => 'kategori_iuran.read',
+            'organization' => 'ai.id_organisasi',
+            'rt' => 'ai.id_rt',
+            'rw' => 'rw.id',
+            'include_global_for_region' => true,
+            'search' => ['c.nama', 'ai.siklus_tagihan', 'ai.jenis_hunian'],
+            'query' => 'SELECT ai.id, ai.id_organisasi, ai.id_kategori_iuran, c.nama AS kategori,
+                    ai.id_rt, rt.nomor_rt, rw.nomor_rw, ai.jenis_hunian, ai.nominal,
+                    ai.siklus_tagihan, ai.hari_jatuh_tempo, ai.boleh_cicilan,
+                    ai.berlaku_mulai, ai.berlaku_sampai, ai.aktif
+                FROM aturan_iuran ai
+                INNER JOIN kategori_iuran c ON c.id = ai.id_kategori_iuran
+                LEFT JOIN rt ON rt.id = ai.id_rt
+                LEFT JOIN rw ON rw.id = rt.id_rw
+                WHERE 1 = 1',
+        ],
+        'kategori-pengeluaran' => [
+            'permission' => 'laporan_keuangan.read',
+            'organization' => 'kp.id_organisasi',
+            'search' => ['kp.nama'],
+            'query' => 'SELECT kp.id, kp.id_organisasi, kp.nama, kp.aktif
+                FROM kategori_pengeluaran kp WHERE kp.aktif = 1',
         ],
         'keluarga' => [
             'permission' => 'keluarga.read',
@@ -103,7 +127,8 @@ function listResource(PDO $connection, array $user, string $resource): void
             )',
             'search' => ['t.nomor_tagihan', 'p.metode', 'p.status'],
             'query' => 'SELECT p.id, p.id_organisasi, p.id_tagihan, t.nomor_tagihan, p.nominal, p.metode, p.status,
-                    p.referensi_pembayaran, p.catatan_verifikasi, p.dibayar_pada, p.diverifikasi_pada
+                    p.referensi_pembayaran, p.catatan_verifikasi, p.dibayar_pada, p.diverifikasi_pada,
+                    EXISTS(SELECT 1 FROM kuitansi k WHERE k.id_pembayaran = p.id) AS has_receipt
                 FROM pembayaran p
                 INNER JOIN tagihan t ON t.id = p.id_tagihan
                 INNER JOIN keluarga k ON k.id = t.id_keluarga
@@ -151,7 +176,7 @@ function listResource(PDO $connection, array $user, string $resource): void
             'organization' => 's.id_organisasi',
             'limited' => 's.berakhir_pada >= NOW()',
             'search' => ['s.judul', 's.deskripsi'],
-            'query' => 'SELECT s.id, s.judul, s.deskripsi, s.dimulai_pada,
+            'query' => 'SELECT s.id, s.id_organisasi, s.judul, s.deskripsi, s.dimulai_pada,
                     s.berakhir_pada, s.anonim,
                     (SELECT COUNT(*) FROM jawaban_survei j WHERE j.id_survei = s.id) AS jumlah_jawaban
                 FROM survei s WHERE 1 = 1',
@@ -171,6 +196,14 @@ function listResource(PDO $connection, array $user, string $resource): void
                 LEFT JOIN rw ON rw.id = rt.id_rw
                 WHERE p.dihapus_pada IS NULL',
         ],
+        'notifications' => [
+            'permission' => null,
+            'fixed' => 'n.id_pengguna = :actor_id',
+            'search' => ['n.judul', 'n.isi', 'n.jenis'],
+            'query' => 'SELECT n.id, n.judul AS title, n.isi AS message, n.jenis AS type,
+                    n.dibaca_pada AS read_at, n.dibuat_pada AS created_at
+                FROM notifikasi n WHERE 1 = 1',
+        ],
         'kegiatan' => [
             'permission' => 'kegiatan.read',
             'organization' => 'k.id_organisasi',
@@ -180,7 +213,9 @@ function listResource(PDO $connection, array $user, string $resource): void
             'region_safe_when_restricted' => true,
             'search' => ['k.judul', 'k.deskripsi', 'k.jenis', 'k.lokasi'],
             'query' => 'SELECT k.id, k.id_organisasi, k.id_rt, k.judul, k.deskripsi, k.jenis, k.mulai_pada,
-                    k.selesai_pada, k.lokasi, rt.nomor_rt
+                    k.selesai_pada, k.lokasi, rt.nomor_rt,
+                    (SELECT h.status_kehadiran FROM kehadiran_kegiatan h
+                     WHERE h.id_kegiatan = k.id AND h.id_warga = :activity_resident_id) AS status_kehadiran
                 FROM kegiatan k
                 LEFT JOIN rt ON rt.id = k.id_rt
                 LEFT JOIN rw ON rw.id = rt.id_rw
@@ -189,11 +224,20 @@ function listResource(PDO $connection, array $user, string $resource): void
         'pengaduan' => [
             'permission' => 'pengaduan.read',
             'organization' => 'p.id_organisasi',
+            'rt' => 'k.id_rt',
+            'rw' => 'rw.id',
             'limited' => 'p.id_warga = :resident_id',
-            'search' => ['p.judul', 'p.deskripsi', 'p.kategori', 'p.status'],
-            'query' => 'SELECT p.id, p.kategori, p.judul, p.deskripsi, p.status,
-                    p.bersifat_privat, p.dibuat_pada
-                FROM pengaduan p WHERE 1 = 1',
+            'search' => ['w.nama_lengkap', 'p.judul', 'p.deskripsi', 'p.kategori', 'p.status'],
+            'query' => 'SELECT p.id, p.id_organisasi, w.nama_lengkap AS nama_warga, p.kategori, p.judul, p.deskripsi, p.status,
+                    p.bersifat_privat, p.dibuat_pada,
+                    (SELECT t.tanggapan FROM tanggapan_pengaduan t
+                     WHERE t.id_pengaduan = p.id ORDER BY t.id DESC LIMIT 1) AS tanggapan_terakhir
+                FROM pengaduan p
+                INNER JOIN warga w ON w.id = p.id_warga
+                INNER JOIN keluarga k ON k.id = w.id_keluarga
+                INNER JOIN rt ON rt.id = k.id_rt
+                INNER JOIN rw ON rw.id = rt.id_rw
+                WHERE 1 = 1',
         ],
         'kontak-darurat' => [
             'permission' => 'warga.read',
@@ -206,8 +250,12 @@ function listResource(PDO $connection, array $user, string $resource): void
         'pengguna' => [
             'permission' => 'pengguna.read',
             'organization' => 'pp.id_organisasi',
+            'rt' => 'pp.id_rt',
+            'rw' => 'pp.id_rw',
             'search' => ['u.nama', 'u.email', 'u.status', 'r.nama'],
             'query' => 'SELECT u.id, u.nama, u.email, u.status, r.nama AS peran,
+                    r.id AS id_peran, r.kode AS kode_peran,
+                    pp.id_organisasi, pp.id_rw, pp.id_rt,
                     u.login_terakhir_pada
                 FROM pengguna u
                 INNER JOIN penugasan_pengguna pp ON pp.id_pengguna = u.id AND pp.aktif = 1
@@ -235,7 +283,8 @@ function listResource(PDO $connection, array $user, string $resource): void
             'fixed' => 's.id_pengguna = :actor_id',
             'search' => ['u.nama', 's.nama_perangkat'],
             'query' => 'SELECT s.id, u.nama AS pengguna, s.nama_perangkat,
-                    s.terakhir_aktif_pada, s.kedaluwarsa_pada, s.dicabut_pada
+                    s.terakhir_aktif_pada, s.kedaluwarsa_pada, s.dicabut_pada,
+                    CASE WHEN s.id = ' . (int) $user['session_id'] . ' THEN 1 ELSE 0 END AS sesi_saat_ini
                 FROM sesi_pengguna s
                 INNER JOIN pengguna u ON u.id = s.id_pengguna
                 INNER JOIN penugasan_pengguna pp ON pp.id_pengguna = u.id AND pp.aktif = 1
@@ -247,11 +296,18 @@ function listResource(PDO $connection, array $user, string $resource): void
             'rt' => 'rt.id',
             'rw' => 'rw.id',
             'search' => ['rw.nomor_rw', 'rt.nomor_rt', 'rw.nama_ketua', 'rt.nama_ketua'],
-            'query' => 'SELECT rw.id AS id_rw, rw.nomor_rw, rw.nama_ketua AS ketua_rw,
+            'query' => 'SELECT rw.id_organisasi, rw.id AS id_rw, rw.nomor_rw, rw.nama_ketua AS ketua_rw,
                     rt.id AS id_rt, rt.nomor_rt, rt.nama_ketua AS ketua_rt
                 FROM rw
                 LEFT JOIN rt ON rt.id_rw = rw.id
                 WHERE rw.dihapus_pada IS NULL',
+        ],
+        'organisasi' => [
+            'permission' => 'wilayah.read',
+            'organization' => 'o.id',
+            'search' => ['o.nama', 'o.kode'],
+            'query' => 'SELECT o.id, o.nama, o.kode
+                FROM organisasi o WHERE o.status = \'aktif\' AND o.dihapus_pada IS NULL',
         ],
         'pengaturan' => [
             'permission' => 'pengaturan.read',
@@ -298,6 +354,9 @@ function listResource(PDO $connection, array $user, string $resource): void
 
     $query = $configuration['query'];
     $parameters = [];
+    if ($resource === 'kegiatan') {
+        $parameters['activity_resident_id'] = $user['id_warga'] === null ? 0 : (int) $user['id_warga'];
+    }
     if (isset($configuration['organization']) && $user['organization_id'] !== null) {
         $query .= ' AND ' . $configuration['organization'] . ' = :organization_id';
         $parameters['organization_id'] = (int) $user['organization_id'];

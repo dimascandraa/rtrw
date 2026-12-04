@@ -35,7 +35,7 @@ Authorization: Bearer <accessToken>
 
 `client` untuk web boleh dihilangkan atau bernilai `web`; token tidak dikembalikan ke JavaScript web. Logout dengan `POST /api/v1/auth/logout` mencabut token atau cookie yang sedang dipakai. Untuk web lintas origin, konfigurasi `APP_CORS_ALLOWED_ORIGINS` sebagai allowlist origin di `backend/.env`.
 
-Respons login dan `GET /auth/me` menyertakan daftar `user.permissions` dan `user.restrictedPermissions`. Daftar izin dipakai aplikasi untuk menyembunyikan menu yang tidak tersedia bagi peran pengguna; izin terbatas menandai akses yang hanya berlaku untuk data milik sendiri atau wilayah yang ditugaskan. Backend tetap memeriksa izin pada setiap endpoint.
+Respons login dan `GET /auth/me` menyertakan `user.residentId` (jika akun tertaut ke warga), serta daftar `user.permissions` dan `user.restrictedPermissions`. Daftar izin dipakai aplikasi untuk menyembunyikan menu yang tidak tersedia bagi peran pengguna; izin terbatas menandai akses yang hanya berlaku untuk data milik sendiri atau wilayah yang ditugaskan. Backend tetap memeriksa izin pada setiap endpoint.
 
 ## Endpoint
 
@@ -50,37 +50,62 @@ Respons login dan `GET /auth/me` menyertakan daftar `user.permissions` dan `user
 | `POST` | `/auth/password` | Mengganti kata sandi dengan verifikasi sandi saat ini |
 | `GET` | `/registrations/pending` | Pendaftaran yang dapat ditinjau pengurus wilayah |
 | `POST` | `/registrations/{id}/approve` | Menyetujui pendaftaran sebagai Warga |
+| `POST` | `/registrations/{id}/reject` | Menolak pendaftaran dan menonaktifkan akun sesuai wilayah |
+| `PATCH` | `/users/{id}/assignment` | Mengubah peran dan penugasan organisasi/wilayah dengan izin `pengguna.update` |
+| `POST` | `/sessions/{id}/revoke` | Mencabut sesi perangkat milik akun aktif, kecuali sesi saat ini |
 | `POST` | `/letters` | Mengirim pengajuan surat warga |
 | `POST` | `/letters/{id}/decision` | Menyetujui atau menolak surat sesuai wilayah |
 | `POST` | `/families` | Membuat data keluarga |
 | `PATCH` | `/families/{id}` | Mengubah alamat dan jenis hunian keluarga |
 | `DELETE` | `/families/{id}` | Menghapus keluarga yang belum memiliki warga/tagihan |
 | `POST` | `/residents` | Menambahkan warga ke keluarga dalam wilayah |
+| `POST` | `/mutations` | Mencatat mutasi warga dan memperbarui status pindah/meninggal |
 | `PATCH` | `/residents/{id}` | Mengubah profil warga tanpa mengubah NIK |
 | `DELETE` | `/residents/{id}` | Menonaktifkan dan mengarsipkan warga |
 | `POST` | `/invoices` | Membuat tagihan dan rincian kategori |
+| `POST` | `/billing-periods` | Membuat dan langsung menerbitkan periode tagihan |
+| `POST` | `/invoices/generate` | Membuat tagihan massal dari aturan aktif untuk keluarga dalam cakupan akun |
+| `POST` | `/fee-categories` | Membuat kategori iuran sesuai izin `kategori_iuran.create` |
+| `PATCH` | `/fee-categories/{id}` | Mengubah nama, jenis, dan deskripsi kategori |
+| `DELETE` | `/fee-categories/{id}` | Menonaktifkan kategori iuran sesuai organisasi |
+| `POST` | `/fee-rules` | Membuat aturan tarif sesuai kategori dan wilayah yang dapat dikelola |
+| `PATCH` | `/fee-rules/{id}` | Mengubah nominal dan/atau tanggal jatuh tempo aturan |
+| `DELETE` | `/fee-rules/{id}` | Menonaktifkan aturan tarif dalam cakupan organisasi/wilayah |
 | `PATCH` | `/invoices/{id}` | Mengubah tagihan yang belum memiliki riwayat pembayaran |
 | `DELETE` | `/invoices/{id}` | Membatalkan tagihan tanpa menghapus riwayat |
+| `POST` | `/payments` | Mencatat pembayaran tagihan milik wilayah/keluarga yang dapat diakses |
 | `POST` | `/payments/{id}/decision` | Memverifikasi atau menolak pembayaran |
+| `GET` | `/payments/{id}/receipt` | Mengambil kuitansi pembayaran terverifikasi sesuai izin dan wilayah |
+| `POST` | `/cash-transactions` | Mencatat transaksi kas sesuai izin laporan keuangan |
 | `POST` | `/announcements` | Membuat draf atau menerbitkan pengumuman |
 | `PATCH` | `/announcements/{id}` | Mengubah pengumuman sesuai wilayah |
 | `DELETE` | `/announcements/{id}` | Mengarsipkan pengumuman |
 | `POST` | `/activities` | Membuat kegiatan |
 | `PATCH` | `/activities/{id}` | Mengubah kegiatan sesuai wilayah |
 | `DELETE` | `/activities/{id}` | Mengarsipkan kegiatan |
+| `POST` | `/activities/{id}/attendance` | Menyimpan konfirmasi kehadiran warga untuk kegiatan |
+| `POST` | `/surveys/{id}/responses` | Menyimpan atau memperbarui jawaban survei warga |
+| `POST` | `/complaints` | Mengirim pengaduan milik warga yang terhubung ke akun |
+| `POST` | `/complaints/{id}/decision` | Memperbarui status dan tanggapan pengaduan sesuai wilayah |
 | `GET` | `/dashboard/summary` | Ringkasan beranda dan aktivitas |
+| `GET` | `/reports/cash-flow` | Arus kas enam bulan terakhir; akses terbatas tidak menerima data agregat |
 | `GET` | `/announcements` | Pengumuman sesuai wilayah |
 | `GET` | `/notifications` | Notifikasi pengguna dan jumlah belum dibaca |
+| `POST` | `/notifications/{id}/read` | Menandai notifikasi milik pengguna sebagai dibaca |
+| `POST` | `/notifications/read-all` | Menandai semua notifikasi milik pengguna sebagai dibaca |
 | `GET` | `/resources/warga` | Data warga (tanpa NIK/No. KK) |
 | `GET` | `/resources/keluarga` | Data keluarga untuk pemilihan wilayah/rumah (tanpa No. KK) |
 | `GET` | `/resources/mutasi` | Riwayat mutasi warga |
 | `GET` | `/resources/kategori-iuran` | Kategori iuran |
+| `GET` | `/resources/kategori-pengeluaran` | Kategori pengeluaran kas |
+| `GET` | `/resources/organisasi` | Pilihan organisasi yang dapat dikelola |
 | `GET` | `/resources/periode-tagihan` | Periode tagihan yang tersedia |
 | `GET` | `/resources/tagihan` | Tagihan dan status pembayaran |
 | `GET` | `/resources/pembayaran` | Pembayaran dan status verifikasi |
 | `GET` | `/resources/transaksi-kas` | Transaksi kas |
 | `GET` | `/resources/jenis-surat` | Jenis surat aktif untuk pengajuan |
 | `GET` | `/resources/pengajuan-surat` | Pengajuan dan status surat |
+| `GET` | `/resources/notifications` | Riwayat notifikasi milik pengguna aktif |
 | `GET` | `/resources/survei` | Survei dan jumlah jawaban |
 | `GET` | `/resources/kegiatan` | Agenda kegiatan warga |
 | `GET` | `/resources/pengaduan` | Laporan/keluhan |
@@ -112,7 +137,27 @@ Pengajuan surat menerima `jenisSuratId` dan `keperluan`; warga hanya dapat melih
 
 Penulisan data memerlukan izin modul/aksi pada `peran_izin_akses` dan selalu dibatasi pada organisasi serta wilayah penugasan. Super Admin tanpa organisasi aktif harus mengirim `organizationId`. Pembuatan keluarga menerima `rtId`, `familyNumber` (16 digit), `address`, `houseNumber`, dan `housingType`. Pembuatan warga menerima `familyId`, `nik` (16 digit), `name`, `sex` (`L`/`P`), serta data profil opsional. NIK tidak dikembalikan oleh resource dan tidak dicatat dalam audit.
 
+Pencatatan mutasi menerima `residentId`, `type` (`pindah_masuk`, `pindah_keluar`, `lahir`, `meninggal`, atau `perubahan_status`), `effectiveDate`, serta `originDestination` dan `note` opsional. Untuk mutasi pindah keluar dan meninggal, status warga diperbarui bersamaan dengan catatan mutasi dalam satu transaksi. Endpoint memerlukan `mutasi_warga.create` dan dibatasi ke wilayah penugasan.
+
 Pembuatan tagihan menerima `familyId`, `periodId`, `categoryId`, `amount`, `dueDate` (`YYYY-MM-DD`), dan `description`; periode harus berstatus `terbit`. Keputusan pembayaran menerima `keputusan` (`setuju`/`tolak`) dan `catatan`; keputusan setuju memperbarui total pembayaran tagihan dan kas masuk dalam satu transaksi. Pengumuman menerima `title`, `body`, `rtId` opsional, `publishAt`, dan `expiresAt`; kegiatan menerima `title`, `description`, `type`, `startAt`, `endAt`, `location`, dan `rtId`. Waktu menerima `YYYY-MM-DD HH:MM[:SS]`.
+
+Periode tagihan menerima `name`, `startDate`, dan `endDate` (`YYYY-MM-DD`); periode baru langsung berstatus `terbit`. Generate tagihan menerima `periodId` dan `dueDate`; server memilih aturan aktif yang cocok dengan masa berlaku, wilayah RT, jenis hunian, dan siklus, memilih satu aturan paling spesifik per kategori, melewati keluarga yang sudah memiliki tagihan pada periode tersebut, dan membatasi satu permintaan maksimal 5.000 keluarga. Respons berisi jumlah `created` dan `skipped`.
+
+Kategori iuran menerima `name`, `type` (`wajib`/`sukarela`), dan `description` opsional. Aturan tarif menerima `categoryId`, `amount`, `cycle` (`bulanan`/`tahunan`/`sekali`), `dueDay` (1–28), `startsAt`, `endsAt` opsional, `housingType` opsional, `rtId` opsional, serta `installments` boolean. Kategori dan aturan dinonaktifkan secara non-destruktif melalui `DELETE`; tagihan/rincian historis tidak diubah. Pembuatan kategori/aturan memerlukan `kategori_iuran.create`, penonaktifan memerlukan `kategori_iuran.delete`, dan pembuatan/periode/tagihan memerlukan `tagihan.create`. Super Admin tanpa organisasi aktif mengirim `organizationId`.
+
+Perubahan kategori menerima nama, jenis, dan deskripsi baru serta memerlukan `kategori_iuran.update`. Perubahan aturan menerima `amount` dan/atau `dueDay` saja, memerlukan `kategori_iuran.update`, dan tetap dibatasi pada cakupan wilayah aturan. Untuk `PATCH`/`DELETE`, Super Admin tanpa organisasi aktif mengirim `organizationId` sebagai query parameter.
+
+Pembuatan pembayaran menerima `invoiceId`, `amount`, `method` (`qris`, `transfer`, atau `tunai`), dan `reference` opsional; referensi wajib untuk transfer. Pembayaran QRIS/transfer menunggu verifikasi. Pembayaran tunai langsung diverifikasi hanya jika akun juga memiliki izin `pembayaran.update`. Pembayaran warga dibatasi pada tagihan keluarganya. Pemasukan/pengeluaran kas menerima `type`, `amount`, `date`, dan `description`; pengeluaran juga memerlukan `categoryId`. Arus kas laporan hanya tersedia bagi akses keuangan yang tidak terbatas.
+
+Pembayaran yang baru terverifikasi menerbitkan nomor kuitansi di dalam transaksi verifikasi. `GET /payments/{id}/receipt` hanya mengembalikan data kuitansi jika pembayaran sudah terverifikasi dan akun berhak melihat pembayaran tersebut.
+
+Pengaduan dibuat dengan `category` (`kehilangan`, `keamanan`, `fasilitas_rusak`, `kebersihan`, atau `lainnya`), `title`, `description`, dan `private` (boolean). Akun harus terhubung dengan data warga aktif. Tindak lanjut menerima `status` (`diproses`, `selesai`, atau `ditolak`) dan `response` opsional; pengaduan dan tanggapan dibatasi menurut organisasi/wilayah serta memerlukan izin `pengaduan.update`. Daftar pengaduan untuk akses terbatas hanya menampilkan milik warga tersebut; daftar pengurus mengikuti wilayah penugasan.
+
+Konfirmasi kehadiran kegiatan menerima `status` (`akan_hadir` atau `tidak_hadir`) dan hanya dapat dibuat untuk warga yang tertaut ke akun, pada kegiatan global atau wilayah warga tersebut. Satu konfirmasi per warga/kegiatan dapat diperbarui.
+
+Jawaban survei menerima `rating` (1–5) dan `comment` opsional. Survei harus sedang aktif dan akun harus tertaut ke warga pada organisasi tersebut. Jawaban sebelumnya milik warga yang sama diperbarui; data jawaban individual tidak ditampilkan melalui resource survei.
+
+Penolakan pendaftaran hanya dapat dilakukan pengurus yang berwenang pada organisasi/wilayah yang sama; akun ditandai nonaktif. Perubahan penugasan tidak dapat dilakukan pada akun sendiri. Admin RW tidak dapat menetapkan Super Admin/Admin RW, dan hanya Super Admin yang dapat menetapkan Super Admin atau mengelola akun lintas organisasi. Pencabutan sesi hanya berlaku untuk sesi lain milik pengguna yang sedang masuk; sesi aktif harus diakhiri melalui logout.
 
 Keluarga yang masih memiliki warga/tagihan tidak dapat dihapus. Warga diarsipkan (bukan dihapus permanen), sedangkan tagihan dibatalkan dan hanya dapat dibatalkan bila belum memiliki pembayaran. Pengumuman/kegiatan menggunakan soft delete. Setiap perubahan bisnis ditulis ke audit log dalam transaksi yang sama.
 

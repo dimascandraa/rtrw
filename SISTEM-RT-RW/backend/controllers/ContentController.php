@@ -289,3 +289,245 @@ function deleteActivity(PDO $connection, array $user, int $activityId): void
     }
     jsonSuccess(['message' => 'Kegiatan berhasil dihapus.']);
 }
+
+function createComplaint(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'pengaduan.create');
+    if ($user['id_warga'] === null) {
+        jsonError(403, 'resident_required', 'Akun harus terhubung dengan data warga untuk membuat pengaduan.');
+    }
+
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $category = $body['category'] ?? null;
+    if (!is_string($category) || !in_array($category, ['kehilangan', 'keamanan', 'fasilitas_rusak', 'kebersihan', 'lainnya'], true)) {
+        jsonError(422, 'validation_error', 'Kategori pengaduan tidak valid.');
+    }
+    $title = operationText($body, 'title', 'Judul pengaduan', 200);
+    $description = operationText($body, 'description', 'Deskripsi pengaduan', 65535);
+    $private = filter_var($body['private'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    if ($private === null) {
+        jsonError(422, 'validation_error', 'Pilihan privasi tidak valid.');
+    }
+
+    $resident = $connection->prepare(
+        'SELECT id FROM warga
+        WHERE id = :resident_id AND id_organisasi = :organization_id
+            AND status = \'aktif\' AND dihapus_pada IS NULL'
+    );
+    $resident->execute([
+        'resident_id' => (int) $user['id_warga'],
+        'organization_id' => $organizationId,
+    ]);
+    if ($resident->fetchColumn() === false) {
+        jsonError(403, 'resident_unavailable', 'Data warga akun tidak tersedia dalam organisasi ini.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $statement = $connection->prepare(
+            'INSERT INTO pengaduan
+                (id_organisasi, id_warga, kategori, judul, deskripsi, bersifat_privat)
+            VALUES (:organization_id, :resident_id, :category, :title, :description, :private)'
+        );
+        $statement->execute([
+            'organization_id' => $organizationId,
+            'resident_id' => (int) $user['id_warga'],
+            'category' => $category,
+            'title' => $title,
+            'description' => $description,
+            'private' => $private ? 1 : 0,
+        ]);
+        $complaintId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'buat_pengaduan', 'pengaduan', $complaintId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['id' => $complaintId, 'message' => 'Pengaduan berhasil dikirim.'], 201);
+}
+
+function decideComplaint(PDO $connection, array $user, int $complaintId): void
+{
+    requirePermission($connection, $user, 'pengaduan.update');
+    $body = jsonRequestBody();
+    $status = $body['status'] ?? null;
+    if (!is_string($status) || !in_array($status, ['diproses', 'selesai', 'ditolak'], true)) {
+        jsonError(422, 'validation_error', 'Status tindak lanjut tidak valid.');
+    }
+    $response = operationText($body, 'response', 'Tanggapan', 65535, false);
+    $organizationId = operationOrganizationId($user, $body);
+    $scope = operationScope('p.id_organisasi', 'k.id_rt', $user, $organizationId);
+
+    $connection->beginTransaction();
+    try {
+        $existing = $connection->prepare(
+            'SELECT p.status FROM pengaduan p
+            INNER JOIN warga w ON w.id = p.id_warga
+            INNER JOIN keluarga k ON k.id = w.id_keluarga
+            WHERE p.id = :complaint_id AND ' . $scope['where'] . ' FOR UPDATE'
+        );
+        $existing->execute(array_merge(['complaint_id' => $complaintId], $scope['parameters']));
+        $complaint = $existing->fetch();
+        if ($complaint === false) {
+            $connection->rollBack();
+            jsonError(404, 'complaint_not_found', 'Pengaduan tidak ditemukan atau berada di luar wilayah Anda.');
+        }
+        if (in_array($complaint['status'], ['selesai', 'ditolak'], true)) {
+            $connection->rollBack();
+            jsonError(409, 'complaint_closed', 'Pengaduan ini sudah ditutup.');
+        }
+
+        $update = $connection->prepare('UPDATE pengaduan SET status = :status WHERE id = :complaint_id');
+        $update->execute(['status' => $status, 'complaint_id' => $complaintId]);
+        if ($response !== null) {
+            $reply = $connection->prepare(
+                'INSERT INTO tanggapan_pengaduan (id_pengaduan, id_pengguna_penanggap, tanggapan)
+                VALUES (:complaint_id, :actor_id, :response)'
+            );
+            $reply->execute([
+                'complaint_id' => $complaintId,
+                'actor_id' => (int) $user['id'],
+                'response' => $response,
+            ]);
+        }
+        operationAudit($connection, $user, $organizationId, 'tindak_lanjut_pengaduan', 'pengaduan', $complaintId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Tindak lanjut pengaduan berhasil disimpan.']);
+}
+
+function updateActivityAttendance(PDO $connection, array $user, int $activityId): void
+{
+    requirePermission($connection, $user, 'kegiatan.read');
+    if ($user['id_warga'] === null) {
+        jsonError(403, 'resident_required', 'Akun harus terhubung dengan data warga untuk mengisi kehadiran.');
+    }
+
+    $body = jsonRequestBody();
+    $status = $body['status'] ?? null;
+    if (!is_string($status) || !in_array($status, ['akan_hadir', 'tidak_hadir'], true)) {
+        jsonError(422, 'validation_error', 'Status kehadiran tidak valid.');
+    }
+    $organizationId = operationOrganizationId($user, $body);
+    $residentQuery = $connection->prepare(
+        'SELECT w.id, k.id_rt FROM warga w
+        INNER JOIN keluarga k ON k.id = w.id_keluarga
+        WHERE w.id = :resident_id AND w.id_organisasi = :organization_id
+            AND w.status = \'aktif\' AND w.dihapus_pada IS NULL AND k.dihapus_pada IS NULL'
+    );
+    $residentQuery->execute([
+        'resident_id' => (int) $user['id_warga'],
+        'organization_id' => $organizationId,
+    ]);
+    $resident = $residentQuery->fetch();
+    if ($resident === false) {
+        jsonError(403, 'resident_unavailable', 'Data warga akun tidak tersedia dalam organisasi ini.');
+    }
+    $residentRtId = (int) $resident['id_rt'];
+
+    $conditions = ['k.id = :activity_id', 'k.id_organisasi = :organization_id', 'k.dihapus_pada IS NULL'];
+    $parameters = ['activity_id' => $activityId, 'organization_id' => $organizationId, 'resident_rt_id' => $residentRtId];
+    $conditions[] = '(k.id_rt IS NULL OR k.id_rt = :resident_rt_id)';
+    if ($user['role_code'] !== 'super_admin' && $user['rt_id'] !== null) {
+        $conditions[] = '(k.id_rt IS NULL OR k.id_rt = :assigned_rt_id)';
+        $parameters['assigned_rt_id'] = (int) $user['rt_id'];
+    } elseif ($user['role_code'] !== 'super_admin' && $user['rw_id'] !== null) {
+        $conditions[] = '(k.id_rt IS NULL OR k.id_rt IN (
+            SELECT scope_rt.id FROM rt scope_rt WHERE scope_rt.id_rw = :assigned_rw_id
+        ))';
+        $parameters['assigned_rw_id'] = (int) $user['rw_id'];
+    }
+
+    $activity = $connection->prepare(
+        'SELECT k.id FROM kegiatan k WHERE ' . implode(' AND ', $conditions)
+    );
+    $activity->execute($parameters);
+    if ($activity->fetchColumn() === false) {
+        jsonError(404, 'activity_not_found', 'Kegiatan tidak ditemukan atau berada di luar wilayah Anda.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $attendance = $connection->prepare(
+            'INSERT INTO kehadiran_kegiatan (id_kegiatan, id_warga, status_kehadiran)
+            VALUES (:activity_id, :resident_id, :status)
+            ON DUPLICATE KEY UPDATE status_kehadiran = VALUES(status_kehadiran)'
+        );
+        $attendance->execute([
+            'activity_id' => $activityId,
+            'resident_id' => (int) $user['id_warga'],
+            'status' => $status,
+        ]);
+        operationAudit($connection, $user, $organizationId, 'ubah_kehadiran_kegiatan', 'kegiatan', $activityId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Konfirmasi kehadiran berhasil disimpan.']);
+}
+
+function submitSurveyResponse(PDO $connection, array $user, int $surveyId): void
+{
+    requirePermission($connection, $user, 'warga.read');
+    if ($user['id_warga'] === null) {
+        jsonError(403, 'resident_required', 'Akun harus terhubung dengan data warga untuk mengisi survei.');
+    }
+
+    $body = jsonRequestBody();
+    $rating = filter_var($body['rating'] ?? null, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1, 'max_range' => 5],
+    ]);
+    if ($rating === false) {
+        jsonError(422, 'validation_error', 'Penilaian harus berupa angka 1 sampai 5.');
+    }
+    $comment = operationText($body, 'comment', 'Komentar', 1000, false);
+    $organizationId = operationOrganizationId($user, $body);
+    $survey = $connection->prepare(
+        'SELECT id FROM survei
+        WHERE id = :survey_id AND id_organisasi = :organization_id
+            AND dimulai_pada <= NOW() AND berakhir_pada >= NOW()'
+    );
+    $survey->execute(['survey_id' => $surveyId, 'organization_id' => $organizationId]);
+    if ($survey->fetchColumn() === false) {
+        jsonError(404, 'survey_unavailable', 'Survei tidak tersedia atau sudah ditutup.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $answer = $connection->prepare(
+            'INSERT INTO jawaban_survei (id_survei, id_warga, penilaian, komentar)
+            VALUES (:survey_id, :resident_id, :rating, :comment)
+            ON DUPLICATE KEY UPDATE penilaian = VALUES(penilaian), komentar = VALUES(komentar), dijawab_pada = NOW()'
+        );
+        $answer->execute([
+            'survey_id' => $surveyId,
+            'resident_id' => (int) $user['id_warga'],
+            'rating' => $rating,
+            'comment' => $comment,
+        ]);
+        operationAudit($connection, $user, $organizationId, 'jawab_survei', 'survei', $surveyId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Jawaban survei berhasil disimpan.']);
+}

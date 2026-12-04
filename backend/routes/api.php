@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/controllers/AuthController.php';
 require_once dirname(__DIR__) . '/controllers/DashboardController.php';
+require_once dirname(__DIR__) . '/controllers/ReportController.php';
 require_once dirname(__DIR__) . '/controllers/AnnouncementController.php';
 require_once dirname(__DIR__) . '/controllers/NotificationController.php';
 require_once dirname(__DIR__) . '/controllers/ResourceController.php';
@@ -46,6 +47,9 @@ function dispatchApi(PDO $connection, array $configuration): void
     if ($route === 'auth/password' && $method === 'POST') {
         changeAccountPassword($connection);
     }
+    if (preg_match('/\Asessions\/([1-9][0-9]*)\/revoke\z/', $route, $sessionMatch) === 1 && $method === 'POST') {
+        revokeSession($connection, authenticatedUser($connection), (int) $sessionMatch[1]);
+    }
     if ($route === 'backups/schedule' && $method === 'GET') {
         backupSchedule($connection);
     }
@@ -70,6 +74,12 @@ function dispatchApi(PDO $connection, array $configuration): void
     if (preg_match('/\Aregistrations\/([1-9][0-9]*)\/approve\z/', $route, $registrationMatch) === 1 && $method === 'POST') {
         approveRegistration($connection, authenticatedUser($connection), (int) $registrationMatch[1]);
     }
+    if (preg_match('/\Aregistrations\/([1-9][0-9]*)\/reject\z/', $route, $registrationMatch) === 1 && $method === 'POST') {
+        rejectRegistration($connection, authenticatedUser($connection), (int) $registrationMatch[1]);
+    }
+    if (preg_match('/\Ausers\/([1-9][0-9]*)\/assignment\z/', $route, $userMatch) === 1 && $method === 'PATCH') {
+        updateUserAssignment($connection, authenticatedUser($connection), (int) $userMatch[1]);
+    }
     if ($route === 'letters' && $method === 'POST') {
         createLetterRequest($connection, authenticatedUser($connection));
     }
@@ -88,6 +98,9 @@ function dispatchApi(PDO $connection, array $configuration): void
     if ($route === 'residents' && $method === 'POST') {
         createResident($connection, authenticatedUser($connection));
     }
+    if ($route === 'mutations' && $method === 'POST') {
+        createResidentMutation($connection, authenticatedUser($connection));
+    }
     if (preg_match('/\Aresidents\/([1-9][0-9]*)\z/', $route, $residentMatch) === 1 && $method === 'PATCH') {
         updateResident($connection, authenticatedUser($connection), (int) $residentMatch[1]);
     }
@@ -96,6 +109,43 @@ function dispatchApi(PDO $connection, array $configuration): void
     }
     if ($route === 'invoices' && $method === 'POST') {
         createInvoice($connection, authenticatedUser($connection));
+    }
+    if ($route === 'invoices/generate' && $method === 'POST') {
+        generateInvoices($connection, authenticatedUser($connection));
+    }
+    if ($route === 'billing-periods' && $method === 'POST') {
+        createBillingPeriod($connection, authenticatedUser($connection));
+    }
+    if ($route === 'fee-categories' && $method === 'POST') {
+        createFeeCategory($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Afee-categories\/([1-9][0-9]*)\z/', $route, $categoryMatch) === 1) {
+        if ($method === 'PATCH') {
+            updateFeeCategory($connection, authenticatedUser($connection), (int) $categoryMatch[1]);
+        }
+        if ($method === 'DELETE') {
+            deactivateFeeCategory($connection, authenticatedUser($connection), (int) $categoryMatch[1]);
+        }
+    }
+    if ($route === 'fee-rules' && $method === 'POST') {
+        createFeeRule($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Afee-rules\/([1-9][0-9]*)\z/', $route, $ruleMatch) === 1) {
+        if ($method === 'PATCH') {
+            updateFeeRule($connection, authenticatedUser($connection), (int) $ruleMatch[1]);
+        }
+        if ($method === 'DELETE') {
+            deactivateFeeRule($connection, authenticatedUser($connection), (int) $ruleMatch[1]);
+        }
+    }
+    if ($route === 'payments' && $method === 'POST') {
+        createPayment($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Apayments\/([1-9][0-9]*)\/receipt\z/', $route, $paymentMatch) === 1 && $method === 'GET') {
+        paymentReceipt($connection, authenticatedUser($connection), (int) $paymentMatch[1]);
+    }
+    if ($route === 'cash-transactions' && $method === 'POST') {
+        createCashTransaction($connection, authenticatedUser($connection));
     }
     if (preg_match('/\Ainvoices\/([1-9][0-9]*)\z/', $route, $invoiceMatch) === 1 && $method === 'PATCH') {
         updateInvoice($connection, authenticatedUser($connection), (int) $invoiceMatch[1]);
@@ -124,15 +174,36 @@ function dispatchApi(PDO $connection, array $configuration): void
     if (preg_match('/\Aactivities\/([1-9][0-9]*)\z/', $route, $activityMatch) === 1 && $method === 'DELETE') {
         deleteActivity($connection, authenticatedUser($connection), (int) $activityMatch[1]);
     }
+    if (preg_match('/\Aactivities\/([1-9][0-9]*)\/attendance\z/', $route, $activityMatch) === 1 && $method === 'POST') {
+        updateActivityAttendance($connection, authenticatedUser($connection), (int) $activityMatch[1]);
+    }
+    if ($route === 'complaints' && $method === 'POST') {
+        createComplaint($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Acomplaints\/([1-9][0-9]*)\/decision\z/', $route, $complaintMatch) === 1 && $method === 'POST') {
+        decideComplaint($connection, authenticatedUser($connection), (int) $complaintMatch[1]);
+    }
+    if (preg_match('/\Asurveys\/([1-9][0-9]*)\/responses\z/', $route, $surveyMatch) === 1 && $method === 'POST') {
+        submitSurveyResponse($connection, authenticatedUser($connection), (int) $surveyMatch[1]);
+    }
 
     if ($route === 'dashboard/summary' && $method === 'GET') {
         dashboardSummary($connection, authenticatedUser($connection));
+    }
+    if ($route === 'reports/cash-flow' && $method === 'GET') {
+        cashFlowReport($connection, authenticatedUser($connection));
     }
     if ($route === 'announcements' && $method === 'GET') {
         listAnnouncements($connection, authenticatedUser($connection));
     }
     if ($route === 'notifications' && $method === 'GET') {
         listNotifications($connection, authenticatedUser($connection));
+    }
+    if ($route === 'notifications/read-all' && $method === 'POST') {
+        markAllNotificationsRead($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Anotifications\/([1-9][0-9]*)\/read\z/', $route, $notificationMatch) === 1 && $method === 'POST') {
+        markNotificationRead($connection, authenticatedUser($connection), (int) $notificationMatch[1]);
     }
     if (preg_match('/\Aresources\/([a-z-]+)\z/', $route, $resourceMatch) === 1 && $method === 'GET') {
         listResource($connection, authenticatedUser($connection), $resourceMatch[1]);
@@ -146,22 +217,41 @@ function dispatchApi(PDO $connection, array $configuration): void
         'auth/me' => ['GET'],
         'auth/profile' => ['PATCH'],
         'auth/password' => ['POST'],
+        'cash-transactions' => ['POST'],
         'backups/schedule' => ['GET', 'PUT'],
         'backups' => ['GET', 'POST'],
         'registrations/pending' => ['GET'],
+        'payments' => ['POST'],
         'letters' => ['POST'],
         'dashboard/summary' => ['GET'],
+        'reports/cash-flow' => ['GET'],
         'announcements' => ['GET'],
         'notifications' => ['GET'],
+        'notifications/read-all' => ['POST'],
         'families' => ['POST'],
         'residents' => ['POST'],
+        'mutations' => ['POST'],
         'invoices' => ['POST'],
+        'invoices/generate' => ['POST'],
+        'billing-periods' => ['POST'],
+        'fee-categories' => ['POST'],
+        'fee-rules' => ['POST'],
         'activities' => ['POST'],
+        'complaints' => ['POST'],
     ];
     if (preg_match('/\Aresources\/[a-z-]+\z/', $route) === 1) {
         $knownRoutes[$route] = ['GET'];
     }
     if (preg_match('/\Aregistrations\/[1-9][0-9]*\/approve\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Aregistrations\/[1-9][0-9]*\/reject\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Ausers\/[1-9][0-9]*\/assignment\z/', $route) === 1) {
+        $knownRoutes[$route] = ['PATCH'];
+    }
+    if (preg_match('/\Asessions\/[1-9][0-9]*\/revoke\z/', $route) === 1) {
         $knownRoutes[$route] = ['POST'];
     }
     if (preg_match('/\Abackups\/[1-9][0-9]*\/download\z/', $route) === 1) {
@@ -177,6 +267,26 @@ function dispatchApi(PDO $connection, array $configuration): void
         $knownRoutes[$route] = ['PATCH', 'DELETE'];
     }
     if (preg_match('/\Apayments\/[1-9][0-9]*\/decision\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Apayments\/[1-9][0-9]*\/receipt\z/', $route) === 1) {
+        $knownRoutes[$route] = ['GET'];
+    }
+    if (preg_match('/\Acomplaints\/[1-9][0-9]*\/decision\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Aactivities\/[1-9][0-9]*\/attendance\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Asurveys\/[1-9][0-9]*\/responses\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Afee-categories\/[1-9][0-9]*\z/', $route) === 1
+        || preg_match('/\Afee-rules\/[1-9][0-9]*\z/', $route) === 1) {
+        $knownRoutes[$route] = ['DELETE'];
+        $knownRoutes[$route][] = 'PATCH';
+    }
+    if (preg_match('/\Anotifications\/[1-9][0-9]*\/read\z/', $route) === 1) {
         $knownRoutes[$route] = ['POST'];
     }
     if (isset($knownRoutes[$route])) {

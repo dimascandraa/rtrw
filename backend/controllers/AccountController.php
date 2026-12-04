@@ -210,6 +210,60 @@ function changeAccountPassword(PDO $connection): void
     jsonSuccess(['message' => 'Kata sandi berhasil diperbarui.']);
 }
 
+function revokeSession(PDO $connection, array $user, int $sessionId): void
+{
+    if ($sessionId < 1 || $sessionId === (int) $user['session_id']) {
+        jsonError(422, 'invalid_session', 'Pilih sesi lain untuk dicabut. Sesi aktif dapat diakhiri melalui tombol Keluar.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $session = $connection->prepare(
+            'SELECT id FROM sesi_pengguna
+            WHERE id = :session_id AND id_pengguna = :user_id
+              AND dicabut_pada IS NULL
+              AND (kedaluwarsa_pada IS NULL OR kedaluwarsa_pada > NOW())
+            FOR UPDATE'
+        );
+        $session->execute([
+            'session_id' => $sessionId,
+            'user_id' => (int) $user['id'],
+        ]);
+        if ($session->fetchColumn() === false) {
+            $connection->rollBack();
+            jsonError(404, 'session_not_found', 'Sesi aktif tidak ditemukan pada akun Anda.');
+        }
+
+        $revoke = $connection->prepare(
+            'UPDATE sesi_pengguna SET dicabut_pada = NOW()
+            WHERE id = :session_id AND id_pengguna = :user_id AND dicabut_pada IS NULL'
+        );
+        $revoke->execute([
+            'session_id' => $sessionId,
+            'user_id' => (int) $user['id'],
+        ]);
+        $audit = $connection->prepare(
+            'INSERT INTO log_audit (id_organisasi, id_pengguna, aksi, nama_tabel, id_data, alamat_ip, agen_pengguna)
+            VALUES (:organization_id, :user_id, \'cabut_sesi\', \'sesi_pengguna\', :session_id, :ip_address, :user_agent)'
+        );
+        $audit->execute([
+            'organization_id' => $user['organization_id'],
+            'user_id' => (int) $user['id'],
+            'session_id' => $sessionId,
+            'ip_address' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+            'user_agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+        ]);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Sesi perangkat berhasil dicabut.']);
+}
+
 function pendingRegistrations(PDO $connection, array $user): void
 {
     requireRegistrationApprover($user);
@@ -356,6 +410,259 @@ function approveRegistration(PDO $connection, array $user, int $registrationId):
     }
 
     jsonSuccess(['message' => 'Pendaftaran disetujui. Akun aktif sebagai Warga.']);
+}
+
+function rejectRegistration(PDO $connection, array $user, int $registrationId): void
+{
+    requireRegistrationApprover($user);
+    if ($registrationId < 1) {
+        jsonError(422, 'validation_error', 'ID pendaftaran tidak valid.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $accountQuery = $connection->prepare(
+            'SELECT id, id_warga, telepon FROM pengguna
+            WHERE id = :registration_id AND status = \'menunggu_verifikasi\'
+              AND dihapus_pada IS NULL FOR UPDATE'
+        );
+        $accountQuery->execute(['registration_id' => $registrationId]);
+        $account = $accountQuery->fetch();
+        if ($account === false) {
+            $connection->rollBack();
+            jsonError(404, 'registration_not_found', 'Pendaftaran tidak ditemukan atau sudah diproses.');
+        }
+
+        $organizationId = null;
+        if ($user['role_code'] !== 'super_admin') {
+            $residentQuery = 'SELECT w.id_organisasi FROM warga w
+                INNER JOIN keluarga k ON k.id = w.id_keluarga
+                INNER JOIN rt ON rt.id = k.id_rt
+                WHERE ((:resident_id IS NOT NULL AND w.id = :resident_id_match)
+                    OR (:resident_id_null IS NULL AND w.telepon = :phone))
+                  AND w.status = \'aktif\' AND w.dihapus_pada IS NULL
+                  AND k.dihapus_pada IS NULL AND w.id_organisasi = :organization_id';
+            $parameters = [
+                'resident_id' => $account['id_warga'],
+                'resident_id_match' => $account['id_warga'],
+                'resident_id_null' => $account['id_warga'],
+                'phone' => $account['telepon'],
+                'organization_id' => (int) $user['organization_id'],
+            ];
+            if ($user['role_code'] === 'ketua_rt') {
+                $residentQuery .= ' AND rt.id = :rt_id';
+                $parameters['rt_id'] = (int) $user['rt_id'];
+            } elseif ($user['rw_id'] !== null) {
+                $residentQuery .= ' AND rt.id_rw = :rw_id';
+                $parameters['rw_id'] = (int) $user['rw_id'];
+            }
+            $residentStatement = $connection->prepare($residentQuery . ' LIMIT 1 FOR UPDATE');
+            $residentStatement->execute($parameters);
+            $resident = $residentStatement->fetch();
+            if ($resident === false) {
+                $connection->rollBack();
+                jsonError(404, 'registration_not_found', 'Pendaftaran tidak ditemukan di wilayah Anda.');
+            }
+            $organizationId = (int) $resident['id_organisasi'];
+        }
+
+        $reject = $connection->prepare(
+            'UPDATE pengguna SET status = \'nonaktif\'
+            WHERE id = :registration_id AND status = \'menunggu_verifikasi\''
+        );
+        $reject->execute(['registration_id' => $registrationId]);
+        $audit = $connection->prepare(
+            'INSERT INTO log_audit (id_organisasi, id_pengguna, aksi, nama_tabel, id_data, alamat_ip, agen_pengguna)
+            VALUES (:organization_id, :actor_id, \'tolak_registrasi\', \'pengguna\', :record_id, :ip_address, :user_agent)'
+        );
+        $audit->execute([
+            'organization_id' => $organizationId,
+            'actor_id' => (int) $user['id'],
+            'record_id' => $registrationId,
+            'ip_address' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+            'user_agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+        ]);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Pendaftaran ditolak dan akun dinonaktifkan.']);
+}
+
+function updateUserAssignment(PDO $connection, array $user, int $targetUserId): void
+{
+    requirePermission($connection, $user, 'pengguna.update');
+    if ($targetUserId < 1 || $targetUserId === (int) $user['id']) {
+        jsonError(422, 'invalid_assignment_target', 'Pilih akun lain yang akan diubah perannya.');
+    }
+
+    $body = jsonRequestBody();
+    $roleId = filter_var($body['roleId'] ?? null, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1],
+    ]);
+    $rtId = isset($body['rtId']) && $body['rtId'] !== ''
+        ? filter_var($body['rtId'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : null;
+    $rwId = isset($body['rwId']) && $body['rwId'] !== ''
+        ? filter_var($body['rwId'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : null;
+    if ($roleId === false || $rtId === false || $rwId === false) {
+        jsonError(422, 'validation_error', 'Peran atau wilayah tidak valid.');
+    }
+
+    $roleQuery = $connection->prepare('SELECT id, kode FROM peran WHERE id = :role_id LIMIT 1');
+    $roleQuery->execute(['role_id' => $roleId]);
+    $role = $roleQuery->fetch();
+    if ($role === false) {
+        jsonError(422, 'invalid_role', 'Peran tidak ditemukan.');
+    }
+    if ($user['role_code'] !== 'super_admin'
+        && in_array($role['kode'], ['super_admin', 'admin_rw'], true)) {
+        jsonError(403, 'role_escalation_denied', 'Admin RW tidak dapat menetapkan peran Super Admin atau Admin RW.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $targetQuery = $connection->prepare(
+            'SELECT id, id_warga, status FROM pengguna
+            WHERE id = :user_id AND status = \'aktif\' AND dihapus_pada IS NULL
+            FOR UPDATE'
+        );
+        $targetQuery->execute(['user_id' => $targetUserId]);
+        $target = $targetQuery->fetch();
+        if ($target === false) {
+            $connection->rollBack();
+            jsonError(404, 'account_not_found', 'Akun aktif tidak ditemukan.');
+        }
+
+        $assignments = $connection->prepare(
+            'SELECT id, id_organisasi FROM penugasan_pengguna
+            WHERE id_pengguna = :user_id AND aktif = 1 FOR UPDATE'
+        );
+        $assignments->execute(['user_id' => $targetUserId]);
+        $activeAssignments = $assignments->fetchAll();
+        if ($user['role_code'] !== 'super_admin') {
+            if ($user['organization_id'] === null || $activeAssignments === []
+                || count(array_filter($activeAssignments, static function (array $assignment) use ($user): bool {
+                    return (int) $assignment['id_organisasi'] !== (int) $user['organization_id'];
+                })) > 0) {
+                $connection->rollBack();
+                jsonError(403, 'assignment_outside_organization', 'Akun berada di luar organisasi yang dapat Anda kelola.');
+            }
+        }
+
+        $organizationId = $user['role_code'] === 'super_admin'
+            ? (isset($body['organizationId']) && $body['organizationId'] !== ''
+                ? filter_var($body['organizationId'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+                : null)
+            : (int) $user['organization_id'];
+        if ($organizationId === false) {
+            jsonError(422, 'validation_error', 'Organisasi tidak valid.');
+        }
+        if ($role['kode'] === 'super_admin') {
+            if ($user['role_code'] !== 'super_admin' || $organizationId !== null || $rtId !== null || $rwId !== null) {
+                $connection->rollBack();
+                jsonError(422, 'invalid_assignment', 'Super Admin harus bersifat lintas organisasi.');
+            }
+        } elseif ($organizationId === null) {
+            jsonError(422, 'organization_required', 'Pilih organisasi untuk peran ini.');
+        }
+
+        if ($role['kode'] === 'warga') {
+            if ($target['id_warga'] === null) {
+                jsonError(422, 'resident_profile_required', 'Peran Warga memerlukan akun yang terhubung ke data warga.');
+            }
+            $residentQuery = $connection->prepare(
+                'SELECT w.id_organisasi, rt.id_rw, rt.id AS id_rt
+                FROM warga w
+                INNER JOIN keluarga k ON k.id = w.id_keluarga
+                INNER JOIN rt ON rt.id = k.id_rt
+                WHERE w.id = :resident_id AND w.status = \'aktif\'
+                  AND w.dihapus_pada IS NULL AND k.dihapus_pada IS NULL
+                  AND w.id_organisasi = :organization_id'
+            );
+            $residentQuery->execute([
+                'resident_id' => (int) $target['id_warga'],
+                'organization_id' => (int) $organizationId,
+            ]);
+            $resident = $residentQuery->fetch();
+            if ($resident === false) {
+                jsonError(422, 'resident_profile_required', 'Data warga aktif tidak cocok dengan organisasi tujuan.');
+            }
+            $rwId = (int) $resident['id_rw'];
+            $rtId = (int) $resident['id_rt'];
+        } elseif ($role['kode'] === 'ketua_rt') {
+            if ($rtId === null) {
+                jsonError(422, 'region_required', 'Pilih RT untuk peran Ketua RT.');
+            }
+            $region = $connection->prepare(
+                'SELECT id_rw FROM rt WHERE id = :rt_id AND id_organisasi = :organization_id AND dihapus_pada IS NULL'
+            );
+            $region->execute(['rt_id' => $rtId, 'organization_id' => $organizationId]);
+            $regionRw = $region->fetchColumn();
+            if ($regionRw === false) {
+                jsonError(422, 'invalid_region', 'RT tidak tersedia dalam organisasi tujuan.');
+            }
+            $rwId = (int) $regionRw;
+        } elseif ($role['kode'] === 'ketua_rw') {
+            if ($rwId === null) {
+                jsonError(422, 'region_required', 'Pilih RW untuk peran Ketua RW.');
+            }
+            $region = $connection->prepare(
+                'SELECT id FROM rw WHERE id = :rw_id AND id_organisasi = :organization_id AND dihapus_pada IS NULL'
+            );
+            $region->execute(['rw_id' => $rwId, 'organization_id' => $organizationId]);
+            if ($region->fetchColumn() === false) {
+                jsonError(422, 'invalid_region', 'RW tidak tersedia dalam organisasi tujuan.');
+            }
+            $rtId = null;
+        } else {
+            $rwId = null;
+            $rtId = null;
+        }
+
+        if ($activeAssignments !== []) {
+            $deactivate = $connection->prepare(
+                'UPDATE penugasan_pengguna
+                SET aktif = 0, selesai_pada = CURDATE()
+                WHERE id_pengguna = :user_id AND aktif = 1'
+            );
+            $deactivate->execute(['user_id' => $targetUserId]);
+        }
+        $insert = $connection->prepare(
+            'INSERT INTO penugasan_pengguna
+                (id_pengguna, id_peran, id_organisasi, id_rw, id_rt, aktif, mulai_pada)
+            VALUES (:user_id, :role_id, :organization_id, :rw_id, :rt_id, 1, CURDATE())'
+        );
+        $insert->execute([
+            'user_id' => $targetUserId,
+            'role_id' => (int) $role['id'],
+            'organization_id' => $organizationId,
+            'rw_id' => $rwId,
+            'rt_id' => $rtId,
+        ]);
+        $audit = $connection->prepare(
+            'INSERT INTO log_audit (id_organisasi, id_pengguna, aksi, nama_tabel, id_data, alamat_ip, agen_pengguna)
+            VALUES (:organization_id, :actor_id, \'ubah_penugasan_pengguna\', \'pengguna\', :record_id, :ip_address, :user_agent)'
+        );
+        $audit->execute([
+            'organization_id' => $organizationId,
+            'actor_id' => (int) $user['id'],
+            'record_id' => $targetUserId,
+            'ip_address' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+            'user_agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+        ]);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Peran dan penugasan wilayah berhasil diperbarui.']);
 }
 
 function requireRegistrationApprover(array $user): void

@@ -219,6 +219,7 @@ function publicUser(PDO $connection, array $user): array
         'phone' => $user['phone'] ?? null,
         'role' => $user['role_name'],
         'roleCode' => $user['role_code'],
+        'residentId' => $user['id_warga'] === null ? null : (int) $user['id_warga'],
         'permissions' => array_values(array_map('strval', $permissions)),
         'restrictedPermissions' => array_values(array_map('strval', $restrictedPermissions)),
         'organizationId' => $user['organization_id'] === null ? null : (int) $user['organization_id'],

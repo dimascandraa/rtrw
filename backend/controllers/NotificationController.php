@@ -64,3 +64,40 @@ function listNotifications(PDO $connection, array $user): void
         'unreadCount' => (int) $unreadCount->fetchColumn(),
     ]);
 }
+
+function markNotificationRead(PDO $connection, array $user, int $notificationId): void
+{
+    $statement = $connection->prepare(
+        'UPDATE notifikasi SET dibaca_pada = COALESCE(dibaca_pada, NOW())
+        WHERE id = :notification_id AND id_pengguna = :user_id'
+    );
+    $statement->execute([
+        'notification_id' => $notificationId,
+        'user_id' => (int) $user['id'],
+    ]);
+    if ($statement->rowCount() === 0) {
+        $exists = $connection->prepare(
+            'SELECT 1 FROM notifikasi WHERE id = :notification_id AND id_pengguna = :user_id AND dibaca_pada IS NOT NULL'
+        );
+        $exists->execute([
+            'notification_id' => $notificationId,
+            'user_id' => (int) $user['id'],
+        ]);
+        if ($exists->fetchColumn() === false) {
+            jsonError(404, 'notification_not_found', 'Notifikasi tidak ditemukan.');
+        }
+    }
+
+    jsonSuccess(['message' => 'Notifikasi ditandai sudah dibaca.']);
+}
+
+function markAllNotificationsRead(PDO $connection, array $user): void
+{
+    $statement = $connection->prepare(
+        'UPDATE notifikasi SET dibaca_pada = NOW()
+        WHERE id_pengguna = :user_id AND dibaca_pada IS NULL'
+    );
+    $statement->execute(['user_id' => (int) $user['id']]);
+
+    jsonSuccess(['message' => 'Semua notifikasi ditandai sudah dibaca.']);
+}

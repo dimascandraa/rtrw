@@ -127,6 +127,64 @@ function operationAudit(PDO $connection, array $user, int $organizationId, strin
     ]);
 }
 
+function insertPaymentReceipt(PDO $connection, int $organizationId, int $paymentId, string $paidAt): void
+{
+    $year = substr($paidAt, 0, 4);
+    $number = 'KWT-' . $year . '-' . str_pad((string) $paymentId, 8, '0', STR_PAD_LEFT);
+    $statement = $connection->prepare(
+        'INSERT INTO kuitansi (id_organisasi, id_pembayaran, nomor_kuitansi)
+        VALUES (:organization_id, :payment_id, :receipt_number)'
+    );
+    $statement->execute([
+        'organization_id' => $organizationId,
+        'payment_id' => $paymentId,
+        'receipt_number' => $number,
+    ]);
+}
+
+function paymentReceipt(PDO $connection, array $user, int $paymentId): void
+{
+    $permission = requirePermission($connection, $user, 'pembayaran.read');
+    $organizationId = operationOrganizationId($user, []);
+    $scope = operationScope('p.id_organisasi', 'k.id_rt', $user, $organizationId);
+    $query = 'SELECT p.id, p.nominal, p.metode, p.dibayar_pada, t.nomor_tagihan,
+            COALESCE(w.nama_lengkap, CONCAT(\'Keluarga \', k.nomor_rumah)) AS nama_lengkap,
+            kuit.nomor_kuitansi, kuit.diterbitkan_pada
+        FROM pembayaran p
+        INNER JOIN tagihan t ON t.id = p.id_tagihan
+        INNER JOIN keluarga k ON k.id = t.id_keluarga
+        LEFT JOIN warga w ON w.id = k.id_kepala_keluarga
+        INNER JOIN kuitansi kuit ON kuit.id_pembayaran = p.id
+        WHERE p.id = :payment_id AND p.status = \'terverifikasi\' AND ' . $scope['where'];
+    $parameters = array_merge(['payment_id' => $paymentId], $scope['parameters']);
+    if ((int) $permission['terbatas'] === 1) {
+        if ($user['id_warga'] === null) {
+            jsonError(403, 'resident_profile_required', 'Akun terbatas harus terhubung ke data warga.');
+        }
+        $query .= ' AND k.id = (
+            SELECT id_keluarga FROM warga
+            WHERE id = :resident_id AND dihapus_pada IS NULL
+        )';
+        $parameters['resident_id'] = (int) $user['id_warga'];
+    }
+    $statement = $connection->prepare($query);
+    $statement->execute($parameters);
+    $receipt = $statement->fetch();
+    if ($receipt === false) {
+        jsonError(404, 'receipt_not_found', 'Kuitansi pembayaran tidak tersedia atau berada di luar wilayah Anda.');
+    }
+    jsonSuccess([
+        'id' => (int) $receipt['id'],
+        'number' => $receipt['nomor_kuitansi'],
+        'issuedAt' => $receipt['diterbitkan_pada'],
+        'paidAt' => $receipt['dibayar_pada'],
+        'amount' => $receipt['nominal'],
+        'method' => $receipt['metode'],
+        'invoiceNumber' => $receipt['nomor_tagihan'],
+        'residentName' => $receipt['nama_lengkap'],
+    ]);
+}
+
 function operationFamily(PDO $connection, array $user, int $organizationId, int $familyId, bool $lock = false): array
 {
     $scope = operationScope('k.id_organisasi', 'k.id_rt', $user, $organizationId);
@@ -459,6 +517,565 @@ function deleteResident(PDO $connection, array $user, int $residentId): void
     jsonSuccess(['message' => 'Data warga berhasil dihapus.']);
 }
 
+function createFeeCategory(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'kategori_iuran.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $name = operationText($body, 'name', 'Nama kategori', 100);
+    $type = $body['type'] ?? 'wajib';
+    if (!is_string($type) || !in_array($type, ['wajib', 'sukarela'], true)) {
+        jsonError(422, 'validation_error', 'Jenis iuran tidak valid.');
+    }
+    $description = operationText($body, 'description', 'Deskripsi', 255, false);
+    $duplicate = $connection->prepare(
+        'SELECT id FROM kategori_iuran WHERE id_organisasi = :organization_id AND nama = :name LIMIT 1'
+    );
+    $duplicate->execute(['organization_id' => $organizationId, 'name' => $name]);
+    if ($duplicate->fetchColumn() !== false) {
+        jsonError(409, 'fee_category_exists', 'Nama kategori iuran sudah digunakan dalam organisasi ini.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $insert = $connection->prepare(
+            'INSERT INTO kategori_iuran (id_organisasi, nama, jenis_iuran, deskripsi)
+            VALUES (:organization_id, :name, :type, :description)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'name' => $name,
+            'type' => $type,
+            'description' => $description,
+        ]);
+        $categoryId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'buat_kategori_iuran', 'kategori_iuran', $categoryId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+    jsonSuccess(['id' => $categoryId, 'message' => 'Kategori iuran berhasil dibuat.'], 201);
+}
+
+function deactivateFeeCategory(PDO $connection, array $user, int $categoryId): void
+{
+    requirePermission($connection, $user, 'kategori_iuran.delete');
+    $organizationId = operationOrganizationId($user, []);
+    $connection->beginTransaction();
+    try {
+        $category = $connection->prepare(
+            'SELECT id FROM kategori_iuran
+            WHERE id = :category_id AND id_organisasi = :organization_id FOR UPDATE'
+        );
+        $category->execute(['category_id' => $categoryId, 'organization_id' => $organizationId]);
+        if ($category->fetchColumn() === false) {
+            $connection->rollBack();
+            jsonError(404, 'category_not_found', 'Kategori iuran tidak ditemukan pada organisasi ini.');
+        }
+        $deactivate = $connection->prepare(
+            'UPDATE kategori_iuran SET aktif = 0 WHERE id = :category_id AND aktif = 1'
+        );
+        $deactivate->execute(['category_id' => $categoryId]);
+        if ($deactivate->rowCount() > 0) {
+            operationAudit($connection, $user, $organizationId, 'nonaktifkan_kategori_iuran', 'kategori_iuran', $categoryId);
+        }
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+    jsonSuccess(['message' => 'Kategori iuran dinonaktifkan.']);
+}
+
+function updateFeeCategory(PDO $connection, array $user, int $categoryId): void
+{
+    requirePermission($connection, $user, 'kategori_iuran.update');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $name = operationText($body, 'name', 'Nama kategori', 100);
+    $type = $body['type'] ?? 'wajib';
+    if (!is_string($type) || !in_array($type, ['wajib', 'sukarela'], true)) {
+        jsonError(422, 'validation_error', 'Jenis iuran tidak valid.');
+    }
+    $description = operationText($body, 'description', 'Deskripsi', 255, false);
+
+    $connection->beginTransaction();
+    try {
+        $category = $connection->prepare(
+            'SELECT id FROM kategori_iuran
+            WHERE id = :category_id AND id_organisasi = :organization_id FOR UPDATE'
+        );
+        $category->execute(['category_id' => $categoryId, 'organization_id' => $organizationId]);
+        if ($category->fetchColumn() === false) {
+            $connection->rollBack();
+            jsonError(404, 'category_not_found', 'Kategori iuran tidak ditemukan pada organisasi ini.');
+        }
+        $duplicate = $connection->prepare(
+            'SELECT id FROM kategori_iuran
+            WHERE id_organisasi = :organization_id AND nama = :name AND id <> :category_id LIMIT 1'
+        );
+        $duplicate->execute([
+            'organization_id' => $organizationId,
+            'name' => $name,
+            'category_id' => $categoryId,
+        ]);
+        if ($duplicate->fetchColumn() !== false) {
+            $connection->rollBack();
+            jsonError(409, 'fee_category_exists', 'Nama kategori iuran sudah digunakan dalam organisasi ini.');
+        }
+        $update = $connection->prepare(
+            'UPDATE kategori_iuran
+            SET nama = :name, jenis_iuran = :type, deskripsi = :description
+            WHERE id = :category_id'
+        );
+        $update->execute([
+            'name' => $name,
+            'type' => $type,
+            'description' => $description,
+            'category_id' => $categoryId,
+        ]);
+        operationAudit($connection, $user, $organizationId, 'ubah_kategori_iuran', 'kategori_iuran', $categoryId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+    jsonSuccess(['message' => 'Kategori iuran berhasil diperbarui.']);
+}
+
+function createFeeRule(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'kategori_iuran.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $categoryId = operationPositiveId($body['categoryId'] ?? null, 'categoryId');
+    $category = $connection->prepare(
+        'SELECT id FROM kategori_iuran
+        WHERE id = :category_id AND id_organisasi = :organization_id AND aktif = 1'
+    );
+    $category->execute(['category_id' => $categoryId, 'organization_id' => $organizationId]);
+    if ($category->fetchColumn() === false) {
+        jsonError(422, 'invalid_category', 'Kategori iuran tidak tersedia dalam organisasi ini.');
+    }
+
+    $rtId = isset($body['rtId']) && $body['rtId'] !== ''
+        ? operationPositiveId($body['rtId'], 'rtId') : null;
+    if ($rtId !== null) {
+        $scope = operationScope('r.id_organisasi', 'r.id', $user, $organizationId);
+        $region = $connection->prepare(
+            'SELECT r.id FROM rt r WHERE r.id = :rt_id AND r.dihapus_pada IS NULL AND ' . $scope['where']
+        );
+        $region->execute(array_merge(['rt_id' => $rtId], $scope['parameters']));
+        if ($region->fetchColumn() === false) {
+            jsonError(422, 'invalid_region', 'RT tidak tersedia dalam organisasi atau wilayah penugasan Anda.');
+        }
+    } elseif ($user['role_code'] !== 'super_admin'
+        && ($user['rt_id'] !== null || $user['rw_id'] !== null)) {
+        jsonError(403, 'restricted_region', 'Aturan untuk seluruh organisasi hanya dapat dibuat oleh pengelola organisasi.');
+    }
+
+    $housingType = $body['housingType'] ?? null;
+    if ($housingType === '') {
+        $housingType = null;
+    }
+    if ($housingType !== null && (!is_string($housingType)
+        || !in_array($housingType, ['milik_sendiri', 'kontrak', 'kos', 'kosong'], true))) {
+        jsonError(422, 'validation_error', 'Jenis hunian tidak valid.');
+    }
+    $cycle = $body['cycle'] ?? null;
+    if (!is_string($cycle) || !in_array($cycle, ['bulanan', 'tahunan', 'sekali'], true)) {
+        jsonError(422, 'validation_error', 'Siklus iuran tidak valid.');
+    }
+    $amount = operationMoneyCents($body['amount'] ?? null);
+    $dueDay = filter_var($body['dueDay'] ?? 10, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1, 'max_range' => 28],
+    ]);
+    $installments = filter_var($body['installments'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    if ($dueDay === false || $installments === null) {
+        jsonError(422, 'validation_error', 'Tanggal jatuh tempo atau pilihan cicilan tidak valid.');
+    }
+    $startsAt = operationDate($body['startsAt'] ?? null, 'Tanggal mulai berlaku');
+    $endsAt = isset($body['endsAt']) && $body['endsAt'] !== ''
+        ? operationDate($body['endsAt'], 'Tanggal akhir berlaku') : null;
+    if ($endsAt !== null && $endsAt < $startsAt) {
+        jsonError(422, 'validation_error', 'Tanggal akhir aturan tidak boleh sebelum tanggal mulai.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $insert = $connection->prepare(
+            'INSERT INTO aturan_iuran
+                (id_organisasi, id_kategori_iuran, id_rt, jenis_hunian, nominal, siklus_tagihan,
+                 hari_jatuh_tempo, boleh_cicilan, berlaku_mulai, berlaku_sampai)
+            VALUES (:organization_id, :category_id, :rt_id, :housing_type, :amount, :cycle,
+                 :due_day, :installments, :starts_at, :ends_at)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'category_id' => $categoryId,
+            'rt_id' => $rtId,
+            'housing_type' => $housingType,
+            'amount' => operationMoneyText($amount),
+            'cycle' => $cycle,
+            'due_day' => $dueDay,
+            'installments' => $installments ? 1 : 0,
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
+        ]);
+        $ruleId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'buat_aturan_iuran', 'aturan_iuran', $ruleId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+    jsonSuccess(['id' => $ruleId, 'message' => 'Aturan iuran berhasil dibuat.'], 201);
+}
+
+function deactivateFeeRule(PDO $connection, array $user, int $ruleId): void
+{
+    requirePermission($connection, $user, 'kategori_iuran.delete');
+    $organizationId = operationOrganizationId($user, []);
+    $scope = operationScope('ai.id_organisasi', 'ai.id_rt', $user, $organizationId);
+    $connection->beginTransaction();
+    try {
+        $rule = $connection->prepare(
+            'SELECT ai.id FROM aturan_iuran ai
+            WHERE ai.id = :rule_id AND ' . $scope['where'] . ' FOR UPDATE'
+        );
+        $rule->execute(array_merge(['rule_id' => $ruleId], $scope['parameters']));
+        if ($rule->fetchColumn() === false) {
+            $connection->rollBack();
+            jsonError(404, 'fee_rule_not_found', 'Aturan iuran tidak ditemukan atau berada di luar wilayah Anda.');
+        }
+        $deactivate = $connection->prepare('UPDATE aturan_iuran SET aktif = 0 WHERE id = :rule_id AND aktif = 1');
+        $deactivate->execute(['rule_id' => $ruleId]);
+        if ($deactivate->rowCount() > 0) {
+            operationAudit($connection, $user, $organizationId, 'nonaktifkan_aturan_iuran', 'aturan_iuran', $ruleId);
+        }
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+    jsonSuccess(['message' => 'Aturan iuran dinonaktifkan.']);
+}
+
+function updateFeeRule(PDO $connection, array $user, int $ruleId): void
+{
+    requirePermission($connection, $user, 'kategori_iuran.update');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $changes = [];
+    $parameters = ['rule_id' => $ruleId];
+    if (array_key_exists('amount', $body)) {
+        $changes[] = 'nominal = :amount';
+        $parameters['amount'] = operationMoneyText(operationMoneyCents($body['amount']));
+    }
+    if (array_key_exists('dueDay', $body)) {
+        $dueDay = filter_var($body['dueDay'], FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 28],
+        ]);
+        if ($dueDay === false) {
+            jsonError(422, 'validation_error', 'Tanggal jatuh tempo harus di antara 1 dan 28.');
+        }
+        $changes[] = 'hari_jatuh_tempo = :due_day';
+        $parameters['due_day'] = $dueDay;
+    }
+    if ($changes === []) {
+        jsonError(422, 'validation_error', 'Tidak ada perubahan aturan iuran yang dikirim.');
+    }
+    $scope = operationScope('ai.id_organisasi', 'ai.id_rt', $user, $organizationId);
+
+    $connection->beginTransaction();
+    try {
+        $rule = $connection->prepare(
+            'SELECT ai.id FROM aturan_iuran ai
+            WHERE ai.id = :rule_id AND ' . $scope['where'] . ' FOR UPDATE'
+        );
+        $rule->execute(array_merge(['rule_id' => $ruleId], $scope['parameters']));
+        if ($rule->fetchColumn() === false) {
+            $connection->rollBack();
+            jsonError(404, 'fee_rule_not_found', 'Aturan iuran tidak ditemukan atau berada di luar wilayah Anda.');
+        }
+        $update = $connection->prepare(
+            'UPDATE aturan_iuran SET ' . implode(', ', $changes) . ' WHERE id = :rule_id'
+        );
+        $update->execute($parameters);
+        operationAudit($connection, $user, $organizationId, 'ubah_aturan_iuran', 'aturan_iuran', $ruleId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+    jsonSuccess(['message' => 'Aturan iuran berhasil diperbarui.']);
+}
+
+function createBillingPeriod(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'tagihan.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $name = operationText($body, 'name', 'Nama periode', 50);
+    $startDate = operationDate($body['startDate'] ?? null, 'Tanggal mulai');
+    $endDate = operationDate($body['endDate'] ?? null, 'Tanggal akhir');
+    if ($endDate < $startDate) {
+        jsonError(422, 'validation_error', 'Tanggal akhir periode tidak boleh sebelum tanggal mulai.');
+    }
+
+    $existing = $connection->prepare(
+        'SELECT id FROM periode_tagihan
+        WHERE id_organisasi = :organization_id AND periode_mulai = :start_date AND periode_akhir = :end_date'
+    );
+    $existing->execute([
+        'organization_id' => $organizationId,
+        'start_date' => $startDate,
+        'end_date' => $endDate,
+    ]);
+    if ($existing->fetchColumn() !== false) {
+        jsonError(409, 'billing_period_exists', 'Periode tagihan dengan rentang tanggal tersebut sudah ada.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $insert = $connection->prepare(
+            'INSERT INTO periode_tagihan
+                (id_organisasi, nama, periode_mulai, periode_akhir, status)
+            VALUES (:organization_id, :name, :start_date, :end_date, \'terbit\')'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'name' => $name,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+        $periodId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'buat_periode_tagihan', 'periode_tagihan', $periodId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['id' => $periodId, 'message' => 'Periode tagihan berhasil dibuat dan diterbitkan.'], 201);
+}
+
+function generateInvoices(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'tagihan.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $periodId = operationPositiveId($body['periodId'] ?? null, 'periodId');
+    $dueDate = operationDate($body['dueDate'] ?? null, 'Tanggal jatuh tempo');
+
+    $periodQuery = $connection->prepare(
+        'SELECT id, periode_mulai, periode_akhir FROM periode_tagihan
+        WHERE id = :period_id AND id_organisasi = :organization_id AND status = \'terbit\''
+    );
+    $periodQuery->execute(['period_id' => $periodId, 'organization_id' => $organizationId]);
+    $period = $periodQuery->fetch();
+    if ($period === false) {
+        jsonError(404, 'billing_period_not_found', 'Periode tagihan tidak ditemukan atau belum diterbitkan.');
+    }
+
+    $scope = operationScope('k.id_organisasi', 'k.id_rt', $user, $organizationId);
+    $familyQuery = $connection->prepare(
+        'SELECT k.id, k.id_rt, k.jenis_hunian FROM keluarga k
+        WHERE k.dihapus_pada IS NULL AND ' . $scope['where'] . ' ORDER BY k.id'
+    );
+    $familyQuery->execute($scope['parameters']);
+    $families = $familyQuery->fetchAll();
+    if (count($families) > 5000) {
+        jsonError(422, 'generation_limit_exceeded', 'Pembuatan otomatis dibatasi maksimal 5.000 keluarga per permintaan.');
+    }
+
+    $days = (int) (new DateTimeImmutable($period['periode_mulai']))
+        ->diff(new DateTimeImmutable($period['periode_akhir']))->days;
+    $rulesQuery = $connection->prepare(
+        'SELECT ai.id, ai.id_kategori_iuran, ai.id_rt, ai.jenis_hunian, ai.nominal,
+                ai.siklus_tagihan, ai.berlaku_mulai
+        FROM aturan_iuran ai
+        WHERE ai.id_organisasi = :organization_id AND ai.aktif = 1
+            AND ai.berlaku_mulai <= :period_end
+            AND (ai.berlaku_sampai IS NULL OR ai.berlaku_sampai >= :period_start)
+            AND (ai.id_rt IS NULL OR ai.id_rt = :rt_id)
+            AND (ai.jenis_hunian IS NULL OR ai.jenis_hunian = :housing_type)
+        ORDER BY (ai.id_rt IS NOT NULL) DESC, (ai.jenis_hunian IS NOT NULL) DESC, ai.id DESC'
+    );
+
+    $connection->beginTransaction();
+    try {
+        $createdCount = 0;
+        $skippedCount = 0;
+        foreach ($families as $family) {
+            $existingInvoice = $connection->prepare(
+                'SELECT id FROM tagihan WHERE id_keluarga = :family_id AND id_periode_tagihan = :period_id'
+            );
+            $existingInvoice->execute(['family_id' => (int) $family['id'], 'period_id' => $periodId]);
+            if ($existingInvoice->fetchColumn() !== false) {
+                $skippedCount++;
+                continue;
+            }
+
+            $rulesQuery->execute([
+                'organization_id' => $organizationId,
+                'period_end' => $period['periode_akhir'],
+                'period_start' => $period['periode_mulai'],
+                'rt_id' => $family['id_rt'],
+                'housing_type' => $family['jenis_hunian'],
+            ]);
+            $rules = [];
+            $matchedCategories = [];
+            foreach ($rulesQuery->fetchAll() as $rule) {
+                $ruleStart = (string) $rule['berlaku_mulai'];
+                if ($rule['siklus_tagihan'] === 'bulanan' && $days > 45
+                    || $rule['siklus_tagihan'] === 'tahunan' && $days < 300
+                    || $rule['siklus_tagihan'] === 'sekali'
+                        && ($ruleStart < $period['periode_mulai'] || $ruleStart > $period['periode_akhir'])
+                    || isset($matchedCategories[(int) $rule['id_kategori_iuran']])) {
+                    continue;
+                }
+                $matchedCategories[(int) $rule['id_kategori_iuran']] = true;
+                $rules[] = $rule;
+            }
+            if ($rules === []) {
+                $skippedCount++;
+                continue;
+            }
+
+            $total = 0;
+            foreach ($rules as $rule) {
+                $total += operationStoredMoneyCents($rule['nominal']);
+            }
+            $insertInvoice = $connection->prepare(
+                'INSERT INTO tagihan
+                    (id_organisasi, id_keluarga, id_periode_tagihan, nomor_tagihan, total_nominal,
+                     nominal_dibayar, status, tanggal_jatuh_tempo)
+                VALUES (:organization_id, :family_id, :period_id, :invoice_number, :amount, 0,
+                     :status, :due_date)'
+            );
+            $insertInvoice->execute([
+                'organization_id' => $organizationId,
+                'family_id' => (int) $family['id'],
+                'period_id' => $periodId,
+                'invoice_number' => 'TAG-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(4))),
+                'amount' => operationMoneyText($total),
+                'status' => $dueDate < date('Y-m-d') ? 'lewat_jatuh_tempo' : 'belum_dibayar',
+                'due_date' => $dueDate,
+            ]);
+            $invoiceId = (int) $connection->lastInsertId();
+            $insertDetail = $connection->prepare(
+                'INSERT INTO rincian_tagihan (id_tagihan, id_kategori_iuran, deskripsi, nominal)
+                VALUES (:invoice_id, :category_id, :description, :amount)'
+            );
+            foreach ($rules as $rule) {
+                $insertDetail->execute([
+                    'invoice_id' => $invoiceId,
+                    'category_id' => (int) $rule['id_kategori_iuran'],
+                    'description' => 'Iuran otomatis dari aturan #' . (int) $rule['id'],
+                    'amount' => $rule['nominal'],
+                ]);
+            }
+            $createdCount++;
+        }
+        operationAudit($connection, $user, $organizationId, 'buat_tagihan_otomatis', 'periode_tagihan', $periodId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess([
+        'created' => $createdCount,
+        'skipped' => $skippedCount,
+        'message' => 'Pembuatan tagihan otomatis selesai.',
+    ]);
+}
+
+function createResidentMutation(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'mutasi_warga.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $residentId = operationPositiveId($body['residentId'] ?? null, 'residentId');
+    $type = $body['type'] ?? null;
+    if (!is_string($type) || !in_array($type, ['pindah_masuk', 'pindah_keluar', 'lahir', 'meninggal', 'perubahan_status'], true)) {
+        jsonError(422, 'validation_error', 'Jenis mutasi tidak valid.');
+    }
+    $date = operationDate($body['effectiveDate'] ?? null, 'Tanggal berlaku');
+    $originDestination = operationText($body, 'originDestination', 'Asal/tujuan', 255, false);
+    $note = operationText($body, 'note', 'Catatan', 500, false);
+    $scope = operationScope('w.id_organisasi', 'k.id_rt', $user, $organizationId);
+
+    $connection->beginTransaction();
+    try {
+        $residentQuery = $connection->prepare(
+            'SELECT w.id, w.status FROM warga w
+            INNER JOIN keluarga k ON k.id = w.id_keluarga
+            WHERE w.id = :resident_id AND w.dihapus_pada IS NULL AND ' . $scope['where'] . ' FOR UPDATE'
+        );
+        $residentQuery->execute(array_merge(['resident_id' => $residentId], $scope['parameters']));
+        $resident = $residentQuery->fetch();
+        if ($resident === false) {
+            $connection->rollBack();
+            jsonError(404, 'resident_not_found', 'Data warga tidak ditemukan atau berada di luar wilayah Anda.');
+        }
+        if ($resident['status'] !== 'aktif' && $type !== 'perubahan_status') {
+            $connection->rollBack();
+            jsonError(409, 'resident_inactive', 'Mutasi hanya dapat dicatat untuk warga aktif.');
+        }
+
+        $insert = $connection->prepare(
+            'INSERT INTO mutasi_warga
+                (id_organisasi, id_warga, jenis_mutasi, tanggal_berlaku, asal_tujuan, catatan, dicatat_oleh)
+            VALUES (:organization_id, :resident_id, :type, :effective_date, :origin_destination, :note, :actor_id)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'resident_id' => $residentId,
+            'type' => $type,
+            'effective_date' => $date,
+            'origin_destination' => $originDestination,
+            'note' => $note,
+            'actor_id' => (int) $user['id'],
+        ]);
+        $mutationId = (int) $connection->lastInsertId();
+
+        $newResidentStatus = $type === 'pindah_keluar' ? 'pindah'
+            : ($type === 'meninggal' ? 'meninggal' : null);
+        if ($newResidentStatus !== null) {
+            $update = $connection->prepare('UPDATE warga SET status = :status WHERE id = :resident_id');
+            $update->execute(['status' => $newResidentStatus, 'resident_id' => $residentId]);
+        }
+        operationAudit($connection, $user, $organizationId, 'catat_mutasi_warga', 'mutasi_warga', $mutationId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['id' => $mutationId, 'message' => 'Mutasi warga berhasil dicatat.'], 201);
+}
+
 function invoiceWriteScope(PDO $connection, array $user, int $organizationId, int $invoiceId, bool $lock = false): array
 {
     $scope = operationScope('t.id_organisasi', 'k.id_rt', $user, $organizationId);
@@ -553,6 +1170,181 @@ function createInvoice(PDO $connection, array $user): void
         throw $exception;
     }
     jsonSuccess(['id' => $invoiceId, 'message' => 'Tagihan berhasil dibuat.'], 201);
+}
+
+function createPayment(PDO $connection, array $user): void
+{
+    $permission = requirePermission($connection, $user, 'pembayaran.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $invoiceId = operationPositiveId($body['invoiceId'] ?? null, 'invoiceId');
+    $amount = operationMoneyCents($body['amount'] ?? null);
+    $method = $body['method'] ?? null;
+    $reference = operationText($body, 'reference', 'Referensi pembayaran', 100, false);
+    if (!is_string($method) || !in_array($method, ['qris', 'transfer', 'tunai'], true)) {
+        jsonError(422, 'validation_error', 'Metode pembayaran tidak valid.');
+    }
+    if ($method === 'transfer' && $reference === null) {
+        jsonError(422, 'validation_error', 'Referensi transfer wajib diisi.');
+    }
+    $verified = $method === 'tunai';
+    if ($verified) {
+        requirePermission($connection, $user, 'pembayaran.update');
+    }
+
+    $scope = operationScope('t.id_organisasi', 'k.id_rt', $user, $organizationId);
+    $query = 'SELECT t.id, t.id_organisasi, t.id_keluarga, t.total_nominal, t.nominal_dibayar,
+            t.status, t.nomor_tagihan
+        FROM tagihan t
+        INNER JOIN keluarga k ON k.id = t.id_keluarga
+        WHERE t.id = :invoice_id AND t.status IN (\'belum_dibayar\', \'sebagian\', \'lewat_jatuh_tempo\')
+          AND ' . $scope['where'];
+    $parameters = array_merge(['invoice_id' => $invoiceId], $scope['parameters']);
+    if ((int) $permission['terbatas'] === 1) {
+        if ($user['id_warga'] === null) {
+            jsonError(403, 'resident_profile_required', 'Akun terbatas harus terhubung ke data warga.');
+        }
+        $query .= ' AND k.id = (
+            SELECT id_keluarga FROM warga
+            WHERE id = :resident_id AND status = \'aktif\' AND dihapus_pada IS NULL
+        )';
+        $parameters['resident_id'] = (int) $user['id_warga'];
+    }
+
+    $connection->beginTransaction();
+    try {
+        $invoiceQuery = $connection->prepare($query . ' FOR UPDATE');
+        $invoiceQuery->execute($parameters);
+        $invoice = $invoiceQuery->fetch();
+        if ($invoice === false) {
+            $connection->rollBack();
+            jsonError(404, 'invoice_not_found', 'Tagihan tidak ditemukan atau berada di luar wilayah Anda.');
+        }
+
+        $remaining = operationStoredMoneyCents($invoice['total_nominal'])
+            - operationStoredMoneyCents($invoice['nominal_dibayar']);
+        if ($amount > $remaining) {
+            $connection->rollBack();
+            jsonError(422, 'payment_exceeds_balance', 'Nominal pembayaran melebihi sisa tagihan.');
+        }
+
+        $insert = $connection->prepare(
+            'INSERT INTO pembayaran
+                (id_organisasi, id_tagihan, id_pengguna_pembayar, nominal, metode, status,
+                 referensi_pembayaran, dibayar_pada, diverifikasi_oleh, diverifikasi_pada)
+            VALUES
+                (:organization_id, :invoice_id, :payer_id, :amount, :method, :status,
+                 :reference, NOW(), :verifier_id, :verified_at)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'invoice_id' => $invoiceId,
+            'payer_id' => (int) $user['id'],
+            'amount' => operationMoneyText($amount),
+            'method' => $method,
+            'status' => $verified ? 'terverifikasi' : 'menunggu_verifikasi',
+            'reference' => $reference,
+            'verifier_id' => $verified ? (int) $user['id'] : null,
+            'verified_at' => $verified ? date('Y-m-d H:i:s') : null,
+        ]);
+        $paymentId = (int) $connection->lastInsertId();
+
+        if ($verified) {
+            $paid = operationStoredMoneyCents($invoice['nominal_dibayar']) + $amount;
+            $total = operationStoredMoneyCents($invoice['total_nominal']);
+            $invoiceStatus = $paid >= $total ? 'lunas' : 'sebagian';
+            $updateInvoice = $connection->prepare(
+                'UPDATE tagihan SET nominal_dibayar = :paid, status = :status WHERE id = :invoice_id'
+            );
+            $updateInvoice->execute([
+                'paid' => operationMoneyText($paid),
+                'status' => $invoiceStatus,
+                'invoice_id' => $invoiceId,
+            ]);
+            $cash = $connection->prepare(
+                'INSERT INTO transaksi_kas
+                    (id_organisasi, jenis_transaksi, id_pembayaran, nominal, tanggal_transaksi, keterangan, dicatat_oleh)
+                VALUES (:organization_id, \'masuk\', :payment_id, :amount, CURDATE(), :description, :actor_id)'
+            );
+            $cash->execute([
+                'organization_id' => $organizationId,
+                'payment_id' => $paymentId,
+                'amount' => operationMoneyText($amount),
+                'description' => 'Pembayaran tagihan ' . $invoice['nomor_tagihan'],
+                'actor_id' => (int) $user['id'],
+            ]);
+            insertPaymentReceipt($connection, $organizationId, $paymentId, date('Y-m-d H:i:s'));
+        }
+
+        operationAudit($connection, $user, $organizationId, 'buat_pembayaran', 'pembayaran', $paymentId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess([
+        'id' => $paymentId,
+        'status' => $verified ? 'terverifikasi' : 'menunggu_verifikasi',
+        'message' => $verified ? 'Pembayaran tunai berhasil dicatat.' : 'Pembayaran menunggu verifikasi bendahara.',
+    ], 201);
+}
+
+function createCashTransaction(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'laporan_keuangan.create');
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $type = $body['type'] ?? null;
+    if (!is_string($type) || !in_array($type, ['masuk', 'keluar'], true)) {
+        jsonError(422, 'validation_error', 'Jenis transaksi harus masuk atau keluar.');
+    }
+    $amount = operationMoneyCents($body['amount'] ?? null);
+    $date = operationDate($body['date'] ?? null, 'Tanggal transaksi');
+    $description = operationText($body, 'description', 'Keterangan', 255, false);
+    $categoryId = null;
+    if ($type === 'keluar') {
+        $categoryId = operationPositiveId($body['categoryId'] ?? null, 'categoryId');
+        $category = $connection->prepare(
+            'SELECT id FROM kategori_pengeluaran
+            WHERE id = :category_id AND id_organisasi = :organization_id AND aktif = 1'
+        );
+        $category->execute(['category_id' => $categoryId, 'organization_id' => $organizationId]);
+        if ($category->fetchColumn() === false) {
+            jsonError(422, 'invalid_category', 'Kategori pengeluaran tidak tersedia di organisasi Anda.');
+        }
+    }
+
+    $connection->beginTransaction();
+    try {
+        $insert = $connection->prepare(
+            'INSERT INTO transaksi_kas
+                (id_organisasi, jenis_transaksi, id_kategori_pengeluaran, nominal,
+                 tanggal_transaksi, keterangan, dicatat_oleh)
+            VALUES (:organization_id, :type, :category_id, :amount, :date, :description, :actor_id)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'type' => $type,
+            'category_id' => $categoryId,
+            'amount' => operationMoneyText($amount),
+            'date' => $date,
+            'description' => $description,
+            'actor_id' => (int) $user['id'],
+        ]);
+        $transactionId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'catat_transaksi_kas', 'transaksi_kas', $transactionId);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['id' => $transactionId, 'message' => 'Transaksi kas berhasil dicatat.'], 201);
 }
 
 function updateInvoice(PDO $connection, array $user, int $invoiceId): void
@@ -726,6 +1518,7 @@ function decidePayment(PDO $connection, array $user, int $paymentId): void
                 'description' => 'Pembayaran tagihan ' . $payment['nomor_tagihan'],
                 'actor_id' => (int) $user['id'],
             ]);
+            insertPaymentReceipt($connection, $organizationId, $paymentId, (string) $payment['dibayar_pada']);
         }
 
         $proofStatus = $decision === 'setuju' ? 'diterima' : 'ditolak';

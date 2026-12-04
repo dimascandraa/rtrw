@@ -43,7 +43,8 @@ function listAnnouncements(PDO $connection, array $user): void
     $parameters = array_merge($parameters, $targetFilter['parameters']);
 
     $statement = $connection->prepare(
-        'SELECT p.id, p.judul AS title, p.isi AS body, p.dipublikasikan_pada AS published_at
+        'SELECT p.id, p.id_organisasi, p.id_rt, p.judul AS title, p.isi AS body,
+            p.dipublikasikan_pada AS published_at, p.kedaluwarsa_pada AS expires_at
         FROM pengumuman p
         WHERE ' . implode(' AND ', $conditions) . '
         ORDER BY p.dipublikasikan_pada DESC, p.id DESC
@@ -58,9 +59,12 @@ function listAnnouncements(PDO $connection, array $user): void
     $items = array_map(static function (array $announcement): array {
         return [
             'id' => (int) $announcement['id'],
+            'organizationId' => (int) $announcement['id_organisasi'],
+            'rtId' => $announcement['id_rt'] === null ? null : (int) $announcement['id_rt'],
             'title' => $announcement['title'],
             'body' => $announcement['body'],
             'publishedAt' => $announcement['published_at'],
+            'expiresAt' => $announcement['expires_at'],
         ];
     }, $statement->fetchAll());
 

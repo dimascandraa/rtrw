@@ -31,6 +31,11 @@ const modules = [
         tables: ["warga", "keluarga"]
       },
       {
+        title: "Data keluarga",
+        description: "Tinjau dan kelola alamat, nomor rumah, serta jenis hunian keluarga.",
+        tables: ["keluarga"]
+      },
+      {
         title: "Mutasi dan riwayat warga",
         description: "Catat warga pindah masuk, pindah keluar, kelahiran, dan perubahan status.",
         tables: ["mutasi_warga", "warga"]
@@ -78,6 +83,11 @@ const modules = [
         title: "Pengingat iuran/tunggakan",
         description: "Kirim pengingat tagihan yang mendekati jatuh tempo atau belum dibayar.",
         tables: ["tagihan", "notifikasi", "log_notifikasi"]
+      },
+      {
+        title: "Aturan dan tarif iuran",
+        description: "Kelola tarif berdasarkan cakupan wilayah, jenis hunian, dan siklus tagihan.",
+        tables: ["aturan_iuran", "kategori_iuran"]
       }
     ]
   },
@@ -273,6 +283,10 @@ let notifications = [
 ];
 let unreadNotificationCount = notifications.length;
 let isConnectedToApi = false;
+let cashFlowRows = [];
+let cashFlowLoaded = false;
+let cashFlowLoading = false;
+let cashFlowError = "";
 
 const appShell = document.querySelector("#app-shell");
 const loginScreen = document.querySelector("#login-screen");
@@ -288,17 +302,38 @@ let featureError = "";
 let featureRequestId = 0;
 let toastTimeout;
 
+function operationOrganizationId(form, resourceName) {
+  if (currentUser.organizationId !== null && currentUser.organizationId !== undefined) {
+    return Number(currentUser.organizationId);
+  }
+  const explicitOrganizationId = form.elements.organizationId?.value;
+  if (explicitOrganizationId) {
+    return Number(explicitOrganizationId);
+  }
+  const resourceOption = form.elements[resourceName]?.selectedOptions[0];
+  return resourceOption?.dataset.organizationId
+    ? Number(resourceOption.dataset.organizationId)
+    : null;
+}
+
+async function reloadNotifications() {
+  const response = await window.RtrwApi.request("/notifications?limit=5");
+  notifications = response.items;
+  unreadNotificationCount = response.unreadCount;
+  renderNotifications();
+}
+
 const featureEndpoints = {
   reports: ["dashboard/summary", "dashboard/summary"],
-  residents: ["resources/warga", "resources/mutasi"],
+  residents: ["resources/warga", "resources/keluarga", "resources/mutasi"],
   finance: [
     "resources/kategori-iuran", "resources/tagihan", "resources/pembayaran",
     "resources/pembayaran", "resources/pembayaran", "resources/transaksi-kas",
-    "resources/tagihan"
+    "resources/tagihan", "resources/aturan-iuran"
   ],
   letters: ["resources/jenis-surat", "resources/pengajuan-surat"],
   services: ["resources/survei"],
-  communications: ["announcements?limit=100", "notifications?limit=100"],
+  communications: ["announcements?limit=50", "resources/notifications"],
   activities: ["resources/kegiatan"],
   safety: ["resources/pengaduan", "resources/kontak-darurat"],
   access: ["resources/pengguna", "registrations/pending", "resources/peran"],
@@ -311,6 +346,8 @@ const resourcePermissions = {
   keluarga: { code: "keluarga.read", supportsRestrictedAccess: true },
   mutasi: { code: "mutasi_warga.read", supportsRestrictedAccess: true },
   "kategori-iuran": { code: "kategori_iuran.read", supportsRestrictedAccess: false },
+  "aturan-iuran": { code: "kategori_iuran.read", supportsRestrictedAccess: false },
+  "kategori-pengeluaran": { code: "laporan_keuangan.read", supportsRestrictedAccess: false },
   "periode-tagihan": { code: "tagihan.read", supportsRestrictedAccess: false },
   tagihan: { code: "tagihan.read", supportsRestrictedAccess: true },
   pembayaran: { code: "pembayaran.read", supportsRestrictedAccess: true },
@@ -319,6 +356,7 @@ const resourcePermissions = {
   "pengajuan-surat": { code: "pengajuan_surat.read", supportsRestrictedAccess: true },
   survei: { code: "warga.read", supportsRestrictedAccess: true },
   pengumuman: { code: "pengumuman.read", supportsRestrictedAccess: true },
+  notifications: { code: null, supportsRestrictedAccess: true },
   kegiatan: { code: "kegiatan.read", supportsRestrictedAccess: false },
   pengaduan: { code: "pengaduan.read", supportsRestrictedAccess: true },
   "kontak-darurat": { code: "warga.read", supportsRestrictedAccess: true },
@@ -326,6 +364,7 @@ const resourcePermissions = {
   peran: { code: "pengguna.read", supportsRestrictedAccess: false },
   "audit-log": { code: "laporan_aktivitas.read", supportsRestrictedAccess: false },
   wilayah: { code: "wilayah.read", supportsRestrictedAccess: false },
+  organisasi: { code: "wilayah.read", supportsRestrictedAccess: false },
   pengaturan: { code: "pengaturan.read", supportsRestrictedAccess: false },
   "cadangan-data": { code: "pengaturan.read", supportsRestrictedAccess: false }
 };
@@ -335,6 +374,8 @@ const exportableResources = [
   { id: "keluarga", label: "Data keluarga" },
   { id: "mutasi", label: "Riwayat mutasi warga" },
   { id: "kategori-iuran", label: "Kategori iuran" },
+  { id: "aturan-iuran", label: "Aturan iuran" },
+  { id: "kategori-pengeluaran", label: "Kategori pengeluaran", permission: "laporan_keuangan.read" },
   { id: "periode-tagihan", label: "Periode tagihan", permission: "tagihan.read" },
   { id: "tagihan", label: "Tagihan" },
   { id: "pembayaran", label: "Pembayaran" },
@@ -350,6 +391,7 @@ const exportableResources = [
   { id: "peran", label: "Daftar peran" },
   { id: "audit-log", label: "Riwayat aktivitas" },
   { id: "wilayah", label: "Data wilayah" },
+  { id: "organisasi", label: "Daftar organisasi" },
   { id: "pengaturan", label: "Pengaturan" },
   { id: "cadangan-data", label: "Riwayat backup" }
 ];
@@ -402,16 +444,20 @@ function renderNotifications() {
     return;
   }
 
-  itemsContainer.innerHTML = notifications.map((notification) => `
-    <article class="notification-item">
-      <span class="notification-icon ${notification.type === "pembayaran" ? "warning-icon" : "green-icon"}" aria-hidden="true">${notification.type === "pembayaran" ? "!" : "↗"}</span>
-      <div>
-        <strong>${escapeHtml(notification.title)}</strong>
-        <p>${escapeHtml(notification.message)}</p>
-        <time>${escapeHtml(formatShortDate(notification.createdAt))}</time>
-      </div>
-    </article>
-  `).join("");
+  itemsContainer.innerHTML = `
+    ${unreadNotificationCount ? '<button class="button button-outline" type="button" data-mark-all-notifications> Tandai semua dibaca</button>' : ""}
+    ${notifications.map((notification) => `
+      <article class="notification-item${notification.readAt ? "" : " unread"}">
+        <span class="notification-icon ${notification.type === "pembayaran" ? "warning-icon" : "green-icon"}" aria-hidden="true">${notification.type === "pembayaran" ? "!" : "↗"}</span>
+        <div>
+          <strong>${escapeHtml(notification.title)}</strong>
+          <p>${escapeHtml(notification.message)}</p>
+          <time>${escapeHtml(formatShortDate(notification.createdAt))}</time>
+          ${notification.readAt ? "" : `<button class="notification-read-button" type="button" data-mark-notification="${Number(notification.id)}">Tandai dibaca</button>`}
+        </div>
+      </article>
+    `).join("")}
+  `;
 }
 
 function renderAnnouncements() {
@@ -606,15 +652,19 @@ function renderFeatureCards(module, query = "") {
 }
 
 function renderReportPreview() {
-  const income = [34, 57, 48, 77, 61, 88];
-  const expense = [22, 38, 29, 49, 37, 54];
-  const months = ["Jun", "Jul", "Agu", "Sep", "Okt", "Nov"];
-  const bars = income.map((value, index) => `
-    <div class="chart-group" aria-label="${months[index]}: ilustrasi pemasukan dan pengeluaran">
-      <span class="chart-bar" style="height:${value}%"></span>
-      <span class="chart-bar expense" style="height:${expense[index]}%"></span>
+  const maximum = Math.max(1, ...cashFlowRows.flatMap((row) => [Number(row.income) || 0, Number(row.expense) || 0]));
+  const bars = cashFlowRows.map((row) => {
+    const month = new Date(`${row.period}-01T12:00:00`);
+    const label = new Intl.DateTimeFormat("id-ID", { month: "short" }).format(month);
+    const incomeHeight = Math.round(((Number(row.income) || 0) / maximum) * 100);
+    const expenseHeight = Math.round(((Number(row.expense) || 0) / maximum) * 100);
+    return `
+    <div class="chart-group" aria-label="${escapeHtml(label)}: pemasukan ${formatRupiah(row.income)}, pengeluaran ${formatRupiah(row.expense)}">
+      <span class="chart-bar" style="height:${incomeHeight}%"></span>
+      <span class="chart-bar expense" style="height:${expenseHeight}%"></span>
     </div>
-  `).join("");
+  `;
+  }).join("");
   const collected = Number(dashboardData.collected) || 0;
   const billed = Number(dashboardData.billed) || 0;
   const collectionRate = billed > 0 ? Math.min(100, Math.round((collected / billed) * 100)) : 0;
@@ -625,9 +675,17 @@ function renderReportPreview() {
   return `
     <section class="dashboard-preview" aria-label="Ringkasan keuangan">
       <article class="panel chart-panel">
-        <div class="panel-heading"><div><h2>Arus kas lingkungan</h2><p>Ilustrasi visual · data grafik menyusul</p></div><div class="chart-legend"><span><i class="legend-dot"></i>Masuk</span><span><i class="legend-dot expense"></i>Keluar</span></div></div>
-        <div class="chart-area" role="img" aria-label="Ilustrasi arus kas selama enam bulan">${bars}</div>
-        <div class="chart-labels">${months.map((month) => `<span>${month}</span>`).join("")}</div>
+        <div class="panel-heading"><div><h2>Arus kas lingkungan</h2><p>Rekap enam bulan dari transaksi kas API</p></div><div class="chart-legend"><span><i class="legend-dot"></i>Masuk</span><span><i class="legend-dot expense"></i>Keluar</span></div></div>
+        ${!isConnectedToApi
+          ? '<p class="empty-state">Masuk melalui API untuk melihat arus kas.</p>'
+          : !userCanUsePermission(currentUser, "laporan_keuangan.read")
+            ? '<p class="empty-state">Arus kas agregat tidak tersedia untuk akses keuangan terbatas.</p>'
+            : cashFlowLoading
+              ? '<p class="empty-state" role="status">Memuat arus kas dari API...</p>'
+              : cashFlowError
+                ? `<p class="empty-state resource-error" role="alert">${escapeHtml(cashFlowError)}</p>`
+                : `<div class="chart-area" role="img" aria-label="Arus kas enam bulan terakhir">${bars}</div>
+                   <div class="chart-labels">${cashFlowRows.map((row) => `<span>${escapeHtml(new Intl.DateTimeFormat("id-ID", { month: "short" }).format(new Date(`${row.period}-01T12:00:00`)))}</span>`).join("")}</div>`}
       </article>
       <article class="panel collection-panel">
         <div class="panel-heading"><div><h2>Iuran</h2><p>Ringkasan periode tagihan</p></div><span class="heading-tag">${escapeHtml(periodName)}</span></div>
@@ -669,6 +727,25 @@ function renderModule(module) {
       <div class="feature-grid">${renderFeatureCards(module, query)}</div>
     </section>
   `;
+
+  if (module.id === "reports" && !cashFlowLoaded && !cashFlowLoading
+    && isConnectedToApi && userCanUsePermission(currentUser, "laporan_keuangan.read")) {
+    cashFlowLoading = true;
+    void window.RtrwApi.request("/reports/cash-flow")
+      .then((response) => {
+        cashFlowRows = Array.isArray(response.items) ? response.items : [];
+      })
+      .catch((error) => {
+        cashFlowError = error.message;
+      })
+      .finally(() => {
+        cashFlowLoaded = true;
+        cashFlowLoading = false;
+        if (activePage === "reports" && !activeFeature) {
+          renderPage();
+        }
+      });
+  }
 }
 
 function renderAccountSettings() {
@@ -859,6 +936,9 @@ function featureRequiredPermissions(moduleId, featureIndex) {
   if (route === "notifications") {
     return [];
   }
+  if (route === "resources/sesi") {
+    return [];
+  }
   if (route === "registrations/pending") {
     return [];
   }
@@ -866,6 +946,9 @@ function featureRequiredPermissions(moduleId, featureIndex) {
   const resourceMatch = route.match(/^resources\/([a-z-]+)$/);
   if (!resourceMatch || !Object.prototype.hasOwnProperty.call(resourcePermissions, resourceMatch[1])) {
     return null;
+  }
+  if (resourceMatch[1] === "notifications") {
+    return [];
   }
   return [resourcePermissions[resourceMatch[1]]];
 }
@@ -934,23 +1017,70 @@ function renderWorkspaceData(module, feature, endpoint) {
     `;
   }
 
-  const columns = Object.keys(filteredRows[0]).slice(0, 7);
+  const internalColumns = new Set(["id_organisasi", "id_rw", "id_rt", "id_peran", "kode_peran"]);
+  const columns = Object.keys(filteredRows[0]).filter((column) => !internalColumns.has(column)).slice(0, 7);
   const canApproveLetters = endpoint === "resources/pengajuan-surat"
     && userHasPermission(currentUser, "pengajuan_surat.approve");
+  const canDecideComplaints = endpoint === "resources/pengaduan"
+    && userHasPermission(currentUser, "pengaduan.update");
+  const canRsvpActivities = endpoint === "resources/kegiatan"
+    && Boolean(currentUser.residentId)
+    && userHasPermission(currentUser, "kegiatan.read");
+  const canAnswerSurveys = endpoint === "resources/survei"
+    && Boolean(currentUser.residentId)
+    && userHasPermission(currentUser, "warga.read");
+  const canMarkNotifications = endpoint === "resources/notifications";
+  const canManageResidents = endpoint === "resources/warga"
+    && (userCanUsePermission(currentUser, "warga.update", true)
+      || userCanUsePermission(currentUser, "warga.delete", true));
+  const canManageFamilies = endpoint === "resources/keluarga"
+    && (userCanUsePermission(currentUser, "keluarga.update", true)
+      || userCanUsePermission(currentUser, "keluarga.delete", true));
+  const canCancelInvoices = endpoint === "resources/tagihan"
+    && userCanUsePermission(currentUser, "tagihan.delete", true);
+  const canDeactivateFeeCategories = endpoint === "resources/kategori-iuran"
+    && userCanUsePermission(currentUser, "kategori_iuran.delete", true);
+  const canDeactivateFeeRules = endpoint === "resources/aturan-iuran"
+    && userCanUsePermission(currentUser, "kategori_iuran.delete", true);
+  const canUpdateFeeCategories = endpoint === "resources/kategori-iuran"
+    && userCanUsePermission(currentUser, "kategori_iuran.update", true);
+  const canUpdateFeeRules = endpoint === "resources/aturan-iuran"
+    && userCanUsePermission(currentUser, "kategori_iuran.update", true);
+  const canManageAnnouncements = endpoint === "announcements?limit=50"
+    && (userCanUsePermission(currentUser, "pengumuman.update", true)
+      || userCanUsePermission(currentUser, "pengumuman.delete", true));
+  const canManageActivities = endpoint === "resources/kegiatan"
+    && (userCanUsePermission(currentUser, "kegiatan.update", true)
+      || userCanUsePermission(currentUser, "kegiatan.delete", true));
   const canDecidePayments = endpoint === "resources/pembayaran"
     && userHasPermission(currentUser, "pembayaran.update");
+  const canGetPaymentReceipts = endpoint === "resources/pembayaran"
+    && userCanUsePermission(currentUser, "pembayaran.read", true);
   const canApproveRegistrations = endpoint === "registrations/pending";
+  const canRevokeSessions = endpoint === "resources/sesi";
   return `
     <div class="resource-table-wrap">
       <table class="resource-table">
-        <thead><tr>${columns.map((column) => `<th scope="col">${escapeHtml(column.replace(/_/g, " "))}</th>`).join("")}${canApproveLetters || canApproveRegistrations || canDecidePayments ? "<th scope=\"col\">Tindakan</th>" : ""}</tr></thead>
+        <thead><tr>${columns.map((column) => `<th scope="col">${escapeHtml(column.replace(/_/g, " "))}</th>`).join("")}${canApproveLetters || canDecideComplaints || canRsvpActivities || canAnswerSurveys || canMarkNotifications || canManageResidents || canManageFamilies || canCancelInvoices || canDeactivateFeeCategories || canDeactivateFeeRules || canUpdateFeeCategories || canUpdateFeeRules || canManageAnnouncements || canManageActivities || canApproveRegistrations || canDecidePayments || canGetPaymentReceipts || canRevokeSessions ? "<th scope=\"col\">Tindakan</th>" : ""}</tr></thead>
         <tbody>
           ${filteredRows.map((row) => `
             <tr>
               ${columns.map((column) => `<td>${escapeHtml(row[column] === null || row[column] === "" ? "—" : row[column])}</td>`).join("")}
               ${canApproveLetters ? `<td>${["diajukan", "diproses"].includes(row.status) ? `<button class="button button-secondary table-action" type="button" data-letter-decision="setuju" data-letter-id="${Number(row.id)}">Setujui</button> <button class="button button-outline table-action" type="button" data-letter-decision="tolak" data-letter-id="${Number(row.id)}">Tolak</button>` : "—"}</td>` : ""}
-              ${canDecidePayments ? `<td>${row.status === "menunggu_verifikasi" ? `<button class="button button-secondary table-action" type="button" data-payment-decision="setuju" data-payment-id="${Number(row.id)}">Verifikasi</button> <button class="button button-outline table-action" type="button" data-payment-decision="tolak" data-payment-id="${Number(row.id)}">Tolak</button>` : "—"}</td>` : ""}
-              ${canApproveRegistrations ? `<td>${row.id_warga ? `<button class="button button-primary table-action" type="button" data-approve-registration="${Number(row.id)}">Setujui sebagai Warga</button>` : '<span class="muted">Data warga/telepon belum cocok</span>'}</td>` : ""}
+              ${canDecideComplaints ? `<td>${["baru", "diproses"].includes(row.status) ? `<button class="button button-secondary table-action" type="button" data-complaint-status="diproses" data-complaint-id="${Number(row.id)}" data-complaint-organization="${Number(row.id_organisasi)}">Proses</button> <button class="button button-secondary table-action" type="button" data-complaint-status="selesai" data-complaint-id="${Number(row.id)}" data-complaint-organization="${Number(row.id_organisasi)}">Selesaikan</button> <button class="button button-outline table-action" type="button" data-complaint-status="ditolak" data-complaint-id="${Number(row.id)}" data-complaint-organization="${Number(row.id_organisasi)}">Tolak</button>` : "—"}</td>` : ""}
+              ${canRsvpActivities ? `<td><button class="button button-secondary table-action" type="button" data-activity-attendance="akan_hadir" data-activity-id="${Number(row.id)}" data-activity-organization="${Number(row.id_organisasi)}">${row.status_kehadiran === "akan_hadir" ? "✓ Hadir" : "Saya hadir"}</button> <button class="button button-outline table-action" type="button" data-activity-attendance="tidak_hadir" data-activity-id="${Number(row.id)}" data-activity-organization="${Number(row.id_organisasi)}">${row.status_kehadiran === "tidak_hadir" ? "✓ Tidak hadir" : "Tidak hadir"}</button></td>` : ""}
+              ${canAnswerSurveys ? `<td>${new Date(String(row.berakhir_pada).replace(" ", "T")) >= new Date() && new Date(String(row.dimulai_pada).replace(" ", "T")) <= new Date() ? `<button class="button button-primary table-action" type="button" data-survey-answer="${Number(row.id)}" data-survey-organization="${Number(row.id_organisasi)}">Isi / ubah jawaban</button>` : "Survei ditutup"}</td>` : ""}
+              ${canMarkNotifications ? `<td>${row.read_at ? "Sudah dibaca" : `<button class="button button-outline table-action" type="button" data-mark-notification="${Number(row.id)}">Tandai dibaca</button>`}</td>` : ""}
+              ${canManageResidents ? `<td>${userCanUsePermission(currentUser, "warga.update", true) ? `<button class="button button-outline table-action" type="button" data-edit-resident="${Number(row.id)}" data-resident-name="${escapeHtml(row.nama)}" data-resident-phone="${escapeHtml(row.telepon || "")}" data-resident-organization="${Number(row.id_organisasi)}">Ubah</button>` : ""} ${userCanUsePermission(currentUser, "warga.delete", true) ? `<button class="button button-outline table-action" type="button" data-delete-resident="${Number(row.id)}" data-resident-organization="${Number(row.id_organisasi)}">Arsipkan</button>` : ""}</td>` : ""}
+              ${canManageFamilies ? `<td>${userCanUsePermission(currentUser, "keluarga.update", true) ? `<button class="button button-outline table-action" type="button" data-edit-family="${Number(row.id)}" data-family-organization="${Number(row.id_organisasi)}" data-family-address="${escapeHtml(row.alamat)}" data-family-house-number="${escapeHtml(row.nomor_rumah || "")}" data-family-housing-type="${escapeHtml(row.jenis_hunian)}">Ubah</button>` : ""} ${userCanUsePermission(currentUser, "keluarga.delete", true) ? `<button class="button button-outline table-action" type="button" data-delete-family="${Number(row.id)}" data-family-organization="${Number(row.id_organisasi)}">Hapus</button>` : ""}</td>` : ""}
+              ${canCancelInvoices ? `<td>${row.status !== "batal" ? `<button class="button button-outline table-action" type="button" data-cancel-invoice="${Number(row.id)}" data-invoice-organization="${Number(row.id_organisasi)}">Batalkan</button>` : "—"}</td>` : ""}
+              ${canDeactivateFeeCategories || canUpdateFeeCategories ? `<td>${canUpdateFeeCategories ? `<button class="button button-outline table-action" type="button" data-edit-fee-category="${Number(row.id)}" data-category-organization="${Number(row.id_organisasi)}" data-category-name="${escapeHtml(row.nama)}" data-category-type="${escapeHtml(row.jenis_iuran)}" data-category-description="${escapeHtml(row.deskripsi || "")}">Ubah</button>` : ""} ${canDeactivateFeeCategories ? Number(row.aktif) ? `<button class="button button-outline table-action" type="button" data-deactivate-category="${Number(row.id)}" data-category-organization="${Number(row.id_organisasi)}">Nonaktifkan</button>` : "Nonaktif" : ""}</td>` : ""}
+              ${canDeactivateFeeRules || canUpdateFeeRules ? `<td>${canUpdateFeeRules && Number(row.aktif) ? `<button class="button button-outline table-action" type="button" data-edit-fee-rule="${Number(row.id)}" data-fee-rule-organization="${Number(row.id_organisasi)}" data-fee-rule-amount="${escapeHtml(row.nominal)}" data-fee-rule-due-day="${Number(row.hari_jatuh_tempo)}">Ubah tarif</button>` : ""} ${canDeactivateFeeRules && Number(row.aktif) ? `<button class="button button-outline table-action" type="button" data-deactivate-fee-rule="${Number(row.id)}" data-fee-rule-organization="${Number(row.id_organisasi)}">Nonaktifkan</button>` : canDeactivateFeeRules ? "Nonaktif" : ""}</td>` : ""}
+              ${canManageAnnouncements ? `<td>${userCanUsePermission(currentUser, "pengumuman.update", true) && (!currentUser.restrictedPermissions?.includes("pengumuman.update") || Number(row.rtId) === Number(currentUser.rtId)) ? `<button class="button button-outline table-action" type="button" data-edit-announcement="${Number(row.id)}" data-announcement-organization="${Number(row.organizationId)}" data-announcement-rt="${Number(row.rtId) || ""}" data-announcement-title="${escapeHtml(row.title)}" data-announcement-body="${escapeHtml(row.body)}" data-announcement-publish="${escapeHtml(row.publishedAt || "")}" data-announcement-expires="${escapeHtml(row.expiresAt || "")}">Ubah</button>` : ""} ${userCanUsePermission(currentUser, "pengumuman.delete", true) && (!currentUser.restrictedPermissions?.includes("pengumuman.delete") || Number(row.rtId) === Number(currentUser.rtId)) ? `<button class="button button-outline table-action" type="button" data-delete-announcement="${Number(row.id)}" data-announcement-organization="${Number(row.organizationId)}">Hapus</button>` : ""}</td>` : ""}
+              ${canManageActivities ? `<td>${userCanUsePermission(currentUser, "kegiatan.update", true) && (!currentUser.restrictedPermissions?.includes("kegiatan.update") || Number(row.id_rt) === Number(currentUser.rtId)) ? `<button class="button button-outline table-action" type="button" data-edit-activity="${Number(row.id)}" data-activity-organization="${Number(row.id_organisasi)}" data-activity-rt="${Number(row.id_rt) || ""}" data-activity-title="${escapeHtml(row.judul)}" data-activity-description="${escapeHtml(row.deskripsi || "")}" data-activity-type="${escapeHtml(row.jenis)}" data-activity-start="${escapeHtml(row.mulai_pada || "")}" data-activity-end="${escapeHtml(row.selesai_pada || "")}" data-activity-location="${escapeHtml(row.lokasi || "")}">Ubah</button>` : ""} ${userCanUsePermission(currentUser, "kegiatan.delete", true) && (!currentUser.restrictedPermissions?.includes("kegiatan.delete") || Number(row.id_rt) === Number(currentUser.rtId)) ? `<button class="button button-outline table-action" type="button" data-delete-activity="${Number(row.id)}" data-activity-organization="${Number(row.id_organisasi)}">Hapus</button>` : ""}</td>` : ""}
+              ${canDecidePayments || canGetPaymentReceipts ? `<td>${canDecidePayments && row.status === "menunggu_verifikasi" ? `<button class="button button-secondary table-action" type="button" data-payment-decision="setuju" data-payment-id="${Number(row.id)}">Verifikasi</button> <button class="button button-outline table-action" type="button" data-payment-decision="tolak" data-payment-id="${Number(row.id)}">Tolak</button>` : ""}${canGetPaymentReceipts && row.status === "terverifikasi" && Number(row.has_receipt) ? `<button class="button button-outline table-action" type="button" data-payment-receipt="${Number(row.id)}" data-payment-organization="${Number(row.id_organisasi)}">Kuitansi</button>` : ""}${(row.status !== "menunggu_verifikasi" || !canDecidePayments) && !(canGetPaymentReceipts && row.status === "terverifikasi" && Number(row.has_receipt)) ? "—" : ""}</td>` : ""}
+              ${canApproveRegistrations ? `<td>${row.id_warga ? `<button class="button button-primary table-action" type="button" data-approve-registration="${Number(row.id)}">Setujui sebagai Warga</button>` : '<span class="muted">Data warga/telepon belum cocok</span>'} <button class="button button-outline table-action" type="button" data-reject-registration="${Number(row.id)}">Tolak</button></td>` : ""}
+              ${canRevokeSessions ? `<td>${!row.dicabut_pada && !Number(row.sesi_saat_ini) ? `<button class="button button-outline table-action" type="button" data-revoke-session="${Number(row.id)}">Cabut sesi</button>` : Number(row.sesi_saat_ini) ? '<span class="muted">Sesi saat ini</span>' : '<span class="muted">Tidak aktif</span>'}</td>` : ""}
             </tr>
           `).join("")}
         </tbody>
@@ -964,6 +1094,37 @@ function renderFeatureForms(moduleId, featureIndex) {
   const apiDisabled = !isConnectedToApi;
   const restrictedRtMissing = (permission) =>
     currentUser.restrictedPermissions?.includes(permission) && !currentUser.rtId;
+  const showOrganizationSelector = currentUser.roleCode === "super_admin"
+    && currentUser.organizationId === null;
+  const organizationSelector = (id) => showOrganizationSelector ? `
+    <label for="${id}">Organisasi</label>
+    <select id="${id}" name="organizationId" data-form-resource="organisasi" required disabled>
+      <option value="">Memuat organisasi...</option>
+    </select>
+  ` : "";
+
+  if (moduleId === "access" && featureIndex === 2
+    && userHasPermission(currentUser, "pengguna.update")) {
+    forms.push(`
+      <form id="user-assignment-form" class="workspace-form">
+        <h3>Ubah peran dan wilayah akun</h3>
+        <label for="assignment-user">Akun</label>
+        <select id="assignment-user" name="userId" data-form-resource="pengguna" required disabled>
+          <option value="">Memuat akun...</option>
+        </select>
+        <label for="assignment-role">Peran</label>
+        <select id="assignment-role" name="roleId" data-form-resource="peran" required disabled>
+          <option value="">Memuat peran...</option>
+        </select>
+        <label id="assignment-region-label" for="assignment-region">Organisasi dan wilayah</label>
+        <select id="assignment-region" name="region" data-form-resource="wilayah" required disabled>
+          <option value="">Memuat wilayah...</option>
+        </select>
+        <p class="form-help">Perubahan berlaku pada permintaan berikutnya. Admin RW tidak dapat menetapkan peran Super Admin atau Admin RW.</p>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Simpan penugasan</button>
+      </form>
+    `);
+  }
 
   if (moduleId === "residents" && featureIndex === 0
     && userHasPermission(currentUser, "warga.create")) {
@@ -1005,7 +1166,7 @@ function renderFeatureForms(moduleId, featureIndex) {
     `);
   }
 
-  if (moduleId === "residents" && featureIndex === 0
+  if (moduleId === "residents" && featureIndex === 1
     && userHasPermission(currentUser, "keluarga.create")) {
     const canChooseRt = userCanUsePermission(currentUser, "wilayah.read");
     const fixedRtField = currentUser.rtId
@@ -1035,9 +1196,47 @@ function renderFeatureForms(moduleId, featureIndex) {
     `);
   }
 
+  if (moduleId === "residents" && featureIndex === 2
+    && userHasPermission(currentUser, "mutasi_warga.create")) {
+    forms.push(`
+      <form id="resident-mutation-form" class="workspace-form">
+        <h3>Catat mutasi warga</h3>
+        ${organizationSelector("mutation-organization")}
+        <label for="mutation-resident">Warga</label>
+        <select id="mutation-resident" name="residentId" data-form-resource="warga" required disabled>
+          <option value="">Memuat warga...</option>
+        </select>
+        <label for="mutation-type">Jenis mutasi</label>
+        <select id="mutation-type" name="type" required>
+          <option value="pindah_masuk">Pindah masuk</option><option value="pindah_keluar">Pindah keluar</option>
+          <option value="lahir">Kelahiran</option><option value="meninggal">Meninggal</option>
+          <option value="perubahan_status">Perubahan status</option>
+        </select>
+        <label for="mutation-date">Tanggal berlaku</label>
+        <input id="mutation-date" name="effectiveDate" type="date" required>
+        <label for="mutation-destination">Asal/tujuan</label>
+        <input id="mutation-destination" name="originDestination" maxlength="255">
+        <label for="mutation-note">Catatan</label>
+        <textarea id="mutation-note" name="note" maxlength="500" rows="3"></textarea>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Simpan mutasi</button>
+      </form>
+    `);
+  }
+
   if (moduleId === "finance" && featureIndex === 1
     && userHasPermission(currentUser, "tagihan.create")) {
     forms.push(`
+      <form id="billing-period-form" class="workspace-form">
+        <h3>Buat dan terbitkan periode tagihan</h3>
+        ${organizationSelector("billing-period-organization")}
+        <label for="billing-period-name">Nama periode</label>
+        <input id="billing-period-name" name="name" maxlength="50" required placeholder="Contoh: Oktober 2026">
+        <div class="form-field-row">
+          <div><label for="billing-period-start">Mulai</label><input id="billing-period-start" name="startDate" type="date" required></div>
+          <div><label for="billing-period-end">Selesai</label><input id="billing-period-end" name="endDate" type="date" required></div>
+        </div>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Terbitkan periode</button>
+      </form>
       <form id="invoice-create-form" class="workspace-form">
         <h3>Buat tagihan iuran</h3>
         <label for="invoice-family">Keluarga</label>
@@ -1055,6 +1254,122 @@ function renderFeatureForms(moduleId, featureIndex) {
         <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Buat tagihan</button>
         ${apiDisabled ? '<p class="registration-note">Masuk melalui API untuk menyimpan tagihan.</p>' : ""}
       </form>
+      <form id="invoice-generation-form" class="workspace-form">
+        <h3>Terbitkan tagihan otomatis</h3>
+        <label for="invoice-generation-period">Periode terbit</label>
+        <select id="invoice-generation-period" name="periodId" data-form-resource="periode-tagihan" required disabled><option value="">Memuat periode...</option></select>
+        <label for="invoice-generation-due-date">Tanggal jatuh tempo</label>
+        <input id="invoice-generation-due-date" name="dueDate" type="date" required>
+        <p class="form-help">Satu tagihan per keluarga; aturan aktif dipilih berdasarkan wilayah, jenis hunian, dan siklus. Tagihan yang sudah ada dilewati.</p>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Buat tagihan otomatis</button>
+      </form>
+    `);
+  }
+
+  if (moduleId === "finance" && featureIndex === 0
+    && userHasPermission(currentUser, "kategori_iuran.create")) {
+    forms.push(`
+      <form id="fee-category-form" class="workspace-form">
+        <h3>Tambah kategori iuran</h3>
+        ${organizationSelector("fee-category-organization")}
+        <label for="fee-category-name">Nama kategori</label>
+        <input id="fee-category-name" name="name" maxlength="100" required>
+        <label for="fee-category-type">Jenis iuran</label>
+        <select id="fee-category-type" name="type" required>
+          <option value="wajib">Wajib</option><option value="sukarela">Sukarela</option>
+        </select>
+        <label for="fee-category-description">Deskripsi</label>
+        <input id="fee-category-description" name="description" maxlength="255">
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Simpan kategori</button>
+      </form>
+    `);
+  }
+
+  if (moduleId === "finance" && featureIndex === 7
+    && userHasPermission(currentUser, "kategori_iuran.create")) {
+    const canChooseFeeRuleRegion = userCanUsePermission(currentUser, "wilayah.read");
+    const feeRuleRegionMissingPermission = !canChooseFeeRuleRegion
+      && Boolean(currentUser.rtId || currentUser.rwId || ["ketua_rt", "ketua_rw"].includes(currentUser.roleCode));
+    forms.push(`
+      <form id="fee-rule-form" class="workspace-form">
+        <h3>Tambah aturan tarif iuran</h3>
+        <label for="fee-rule-category">Kategori</label>
+        <select id="fee-rule-category" name="categoryId" data-form-resource="kategori-iuran" required disabled><option value="">Memuat kategori...</option></select>
+        ${canChooseFeeRuleRegion ? `
+          <label for="fee-rule-rt">Cakupan RT (opsional untuk pengelola organisasi)</label>
+          <select id="fee-rule-rt" name="rtId" data-form-resource="wilayah" disabled><option value="">Tanpa batas RT</option></select>
+        ` : '<input type="hidden" name="rtId" value="">'}
+        <label for="fee-rule-housing">Jenis hunian (opsional)</label>
+        <select id="fee-rule-housing" name="housingType">
+          <option value="">Semua jenis hunian</option><option value="milik_sendiri">Milik sendiri</option>
+          <option value="kontrak">Kontrak</option><option value="kos">Kos</option><option value="kosong">Kosong</option>
+        </select>
+        <label for="fee-rule-amount">Tarif (Rp)</label>
+        <input id="fee-rule-amount" name="amount" type="number" min="1" step="1" required>
+        <div class="form-field-row">
+          <div><label for="fee-rule-cycle">Siklus</label><select id="fee-rule-cycle" name="cycle"><option value="bulanan">Bulanan</option><option value="tahunan">Tahunan</option><option value="sekali">Sekali</option></select></div>
+          <div><label for="fee-rule-due-day">Tanggal jatuh tempo</label><input id="fee-rule-due-day" name="dueDay" type="number" min="1" max="28" value="10" required></div>
+        </div>
+        <label class="checkbox-label"><input name="installments" type="checkbox" checked> Boleh dicicil</label>
+        <div class="form-field-row">
+          <div><label for="fee-rule-starts">Berlaku mulai</label><input id="fee-rule-starts" name="startsAt" type="date" required></div>
+          <div><label for="fee-rule-ends">Berlaku sampai (opsional)</label><input id="fee-rule-ends" name="endsAt" type="date"></div>
+        </div>
+        <button class="button button-primary" type="submit"${apiDisabled || feeRuleRegionMissingPermission ? " disabled" : ""}>Simpan aturan tarif</button>
+        ${feeRuleRegionMissingPermission ? '<p class="registration-note">Akun berwilayah ini memerlukan izin baca wilayah untuk menentukan RT pada aturan tarif.</p>' : ""}
+      </form>
+    `);
+  }
+
+  if (moduleId === "finance" && featureIndex === 2
+    && userHasPermission(currentUser, "pembayaran.create")) {
+    forms.push(`
+      <form id="payment-create-form" class="workspace-form">
+        <h3>Catat pembayaran tagihan</h3>
+        <label for="payment-invoice">Tagihan</label>
+        <select id="payment-invoice" name="invoiceId" data-form-resource="tagihan" required disabled>
+          <option value="">Memuat tagihan...</option>
+        </select>
+        <label for="payment-method">Metode pembayaran</label>
+        <select id="payment-method" name="method" required>
+          <option value="transfer">Transfer</option><option value="qris">QRIS</option>
+          ${userHasPermission(currentUser, "pembayaran.update") ? '<option value="tunai">Tunai</option>' : ""}
+        </select>
+        <label for="payment-amount">Nominal (Rp)</label>
+        <input id="payment-amount" name="amount" type="number" min="1" step="1" required>
+        <label for="payment-reference">Referensi transfer (wajib untuk transfer)</label>
+        <input id="payment-reference" name="reference" maxlength="100" required>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Kirim pembayaran</button>
+        ${apiDisabled ? '<p class="registration-note">Masuk melalui API untuk mencatat pembayaran.</p>' : ""}
+      </form>
+    `);
+  }
+
+  if (moduleId === "finance" && featureIndex === 5
+    && userHasPermission(currentUser, "laporan_keuangan.create")) {
+    forms.push(`
+      <form id="cash-transaction-form" class="workspace-form">
+        <h3>Catat transaksi kas</h3>
+        ${organizationSelector("cash-transaction-organization")}
+        <label for="cash-transaction-type">Jenis transaksi</label>
+        <select id="cash-transaction-type" name="type" required>
+          <option value="keluar">Pengeluaran</option><option value="masuk">Pemasukan</option>
+        </select>
+        <div id="cash-category-field">
+          <label for="cash-transaction-category">Kategori pengeluaran</label>
+          <select id="cash-transaction-category" name="categoryId" data-form-resource="kategori-pengeluaran" required disabled>
+            <option value="">Memuat kategori...</option>
+          </select>
+        </div>
+        <label for="cash-transaction-amount">Nominal (Rp)</label>
+        <input id="cash-transaction-amount" name="amount" type="number" min="1" step="1" required>
+        <label for="cash-transaction-date">Tanggal</label>
+        <input id="cash-transaction-date" name="date" type="date" required>
+        <label for="cash-transaction-description">Keterangan</label>
+        <input id="cash-transaction-description" name="description" maxlength="255">
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Simpan transaksi</button>
+        ${apiDisabled ? '<p class="registration-note">Masuk melalui API untuk menyimpan transaksi.</p>' : ""}
+      </form>
     `);
   }
 
@@ -1064,6 +1379,7 @@ function renderFeatureForms(moduleId, featureIndex) {
     forms.push(`
       <form id="announcement-create-form" class="workspace-form">
         <h3>Buat pengumuman</h3>
+        ${organizationSelector("announcement-organization")}
         <label for="announcement-title">Judul</label>
         <input id="announcement-title" name="title" maxlength="200" required>
         <label for="announcement-body">Isi pengumuman</label>
@@ -1085,6 +1401,7 @@ function renderFeatureForms(moduleId, featureIndex) {
     forms.push(`
       <form id="activity-create-form" class="workspace-form">
         <h3>Jadwalkan kegiatan</h3>
+        ${organizationSelector("activity-organization")}
         <label for="activity-title">Nama kegiatan</label>
         <input id="activity-title" name="title" maxlength="200" required>
         <label for="activity-type">Jenis kegiatan</label>
@@ -1107,10 +1424,40 @@ function renderFeatureForms(moduleId, featureIndex) {
     `);
   }
 
+  if (moduleId === "safety" && featureIndex === 0
+    && userHasPermission(currentUser, "pengaduan.create")
+    && currentUser.residentId) {
+    forms.push(`
+      <form id="complaint-create-form" class="workspace-form">
+        <h3>Kirim pengaduan</h3>
+        <label for="complaint-category">Kategori</label>
+        <select id="complaint-category" name="category" required>
+          <option value="kehilangan">Kehilangan</option><option value="keamanan">Keamanan</option>
+          <option value="fasilitas_rusak">Fasilitas rusak</option><option value="kebersihan">Kebersihan</option>
+          <option value="lainnya">Lainnya</option>
+        </select>
+        <label for="complaint-title">Judul</label>
+        <input id="complaint-title" name="title" maxlength="200" required>
+        <label for="complaint-description">Keterangan</label>
+        <textarea id="complaint-description" name="description" rows="4" required></textarea>
+        <label class="checkbox-label"><input name="private" type="checkbox"> Hanya pengurus yang dapat melihat pengaduan ini</label>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Kirim pengaduan</button>
+        ${apiDisabled ? '<p class="registration-note">Masuk melalui API untuk mengirim pengaduan.</p>' : ""}
+      </form>
+    `);
+  }
+
   return forms.length ? `<section class="workspace-form-grid" aria-label="Formulir fitur">${forms.join("")}</section>` : "";
 }
 
-async function loadFormResourceOptions(resource, selectId, labelForRow, includeRow = () => true) {
+async function loadFormResourceOptions(
+  resource,
+  selectId,
+  labelForRow,
+  includeRow = () => true,
+  valueForRow = (row) => row.id,
+  placeholder = "Pilih..."
+) {
   const select = document.querySelector(`#${selectId}`);
   if (!select) {
     return;
@@ -1131,8 +1478,25 @@ async function loadFormResourceOptions(resource, selectId, labelForRow, includeR
       offset += 100;
     }
     const availableRows = rows.filter(includeRow);
-    select.replaceChildren(new Option(availableRows.length ? "Pilih..." : "Tidak ada data tersedia", ""));
-    availableRows.forEach((row) => select.add(new Option(labelForRow(row), String(row.id))));
+    select.replaceChildren(new Option(availableRows.length ? placeholder : "Tidak ada data tersedia", ""));
+    availableRows.forEach((row) => {
+      const option = new Option(labelForRow(row), String(valueForRow(row)));
+      if (resource === "peran") {
+        option.dataset.roleCode = row.kode;
+      }
+      if (row.id_organisasi !== null && row.id_organisasi !== undefined) {
+        option.dataset.organizationId = String(row.id_organisasi);
+      }
+      select.add(option);
+    });
+    if (selectId === "fee-rule-rt") {
+      const categoryOrganizationId = document.querySelector("#fee-rule-category")
+        ?.selectedOptions[0]?.dataset.organizationId;
+      Array.from(select.options).forEach((option, index) => {
+        option.hidden = index > 0 && categoryOrganizationId
+          && option.dataset.organizationId !== categoryOrganizationId;
+      });
+    }
     select.disabled = availableRows.length === 0;
   } catch (error) {
     select.replaceChildren(new Option("Pilihan gagal dimuat", ""));
@@ -1214,20 +1578,96 @@ function renderFeatureWorkspace(module, feature, featureIndex) {
       `Keluarga ${row.nomor_rumah ? `No. ${row.nomor_rumah}` : `#${row.id}`} · ${row.alamat}`
     );
   }
-  if (module.id === "residents" && featureIndex === 0
-    && userHasPermission(currentUser, "keluarga.create")
-    && userCanUsePermission(currentUser, "wilayah.read")) {
-    void loadFormResourceOptions("wilayah", "family-rt", (row) =>
-      `RT ${row.nomor_rt} · RW ${row.nomor_rw}`, (row) => row.id_rt !== null
-    );
-  }
   if (module.id === "finance" && featureIndex === 1 && userHasPermission(currentUser, "tagihan.create")) {
     void loadFormResourceOptions("keluarga", "invoice-family", (row) =>
       `Keluarga ${row.nomor_rumah ? `No. ${row.nomor_rumah}` : `#${row.id}`} · ${row.alamat}`
     );
     void loadFormResourceOptions("periode-tagihan", "invoice-period", (row) => row.nama, (row) => row.status === "terbit");
-    void loadFormResourceOptions("kategori-iuran", "invoice-category", (row) => row.nama);
+    void loadFormResourceOptions("kategori-iuran", "invoice-category", (row) => row.nama, (row) => Number(row.aktif) === 1);
+    void loadFormResourceOptions("periode-tagihan", "invoice-generation-period", (row) => row.nama, (row) => row.status === "terbit");
+    ["invoice-due-date", "invoice-generation-due-date"].forEach((inputId) => {
+      const dateInput = document.querySelector(`#${inputId}`);
+      if (dateInput) {
+        dateInput.value = new Date().toISOString().slice(0, 10);
+      }
+    });
+    ["billing-period-start", "billing-period-end"].forEach((inputId) => {
+      const dateInput = document.querySelector(`#${inputId}`);
+      if (dateInput) {
+        dateInput.value = new Date().toISOString().slice(0, 10);
+      }
+    });
   }
+  if (module.id === "finance" && featureIndex === 2 && userHasPermission(currentUser, "pembayaran.create")) {
+    void loadFormResourceOptions("tagihan", "payment-invoice", (row) =>
+      `${row.nomor_tagihan} · Sisa ${formatRupiah(Number(row.total_nominal) - Number(row.nominal_dibayar))}`,
+      (row) => !["lunas", "batal"].includes(row.status)
+    );
+  }
+  if (module.id === "finance" && featureIndex === 5
+    && userHasPermission(currentUser, "laporan_keuangan.create")) {
+    void loadFormResourceOptions("kategori-pengeluaran", "cash-transaction-category", (row) => row.nama);
+    const dateInput = document.querySelector("#cash-transaction-date");
+    if (dateInput) {
+      dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+  }
+  if (module.id === "finance" && featureIndex === 7
+    && userHasPermission(currentUser, "kategori_iuran.create")) {
+    void loadFormResourceOptions("kategori-iuran", "fee-rule-category", (row) => row.nama, (row) => Number(row.aktif) === 1);
+    if (userCanUsePermission(currentUser, "wilayah.read")) {
+      void loadFormResourceOptions("wilayah", "fee-rule-rt",
+        (row) => `RT ${row.nomor_rt} · RW ${row.nomor_rw}`,
+        (row) => row.id_rt !== null,
+        (row) => row.id_rt,
+        "Tanpa batas RT (hanya pengelola organisasi)"
+      );
+    }
+    const startsInput = document.querySelector("#fee-rule-starts");
+    if (startsInput) {
+      startsInput.value = new Date().toISOString().slice(0, 10);
+    }
+  }
+  if (module.id === "residents" && featureIndex === 1
+    && userHasPermission(currentUser, "keluarga.create")
+    && userCanUsePermission(currentUser, "wilayah.read")) {
+    void loadFormResourceOptions(
+      "wilayah",
+      "family-rt",
+      (row) => `RT ${row.nomor_rt} · RW ${row.nomor_rw}`,
+      (row) => row.id_rt !== null,
+      (row) => row.id_rt
+    );
+  }
+  if (module.id === "residents" && featureIndex === 2
+    && userHasPermission(currentUser, "mutasi_warga.create")) {
+    void loadFormResourceOptions("warga", "mutation-resident", (row) =>
+      `${row.nama} · RT ${row.nomor_rt} / RW ${row.nomor_rw}`,
+      (row) => row.status === "aktif"
+    );
+    const dateInput = document.querySelector("#mutation-date");
+    if (dateInput) {
+      dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+  }
+  if (module.id === "access" && featureIndex === 2
+    && userHasPermission(currentUser, "pengguna.update")) {
+    void loadFormResourceOptions("pengguna", "assignment-user", (row) =>
+      `${row.nama} · ${row.email || row.status}`,
+      (row) => Number(row.id) !== Number(currentUser.id)
+    );
+    void loadFormResourceOptions("peran", "assignment-role", (row) => row.nama,
+      (row) => currentUser.roleCode === "super_admin" || !["super_admin", "admin_rw"].includes(row.kode)
+    );
+    void loadFormResourceOptions("wilayah", "assignment-region", (row) =>
+      `Organisasi ${row.id_organisasi} · RW ${row.nomor_rw} · RT ${row.nomor_rt}`,
+      (row) => row.id_rt !== null,
+      (row) => `${row.id_organisasi}:${row.id_rw}:${row.id_rt}`
+    );
+  }
+  document.querySelectorAll('select[data-form-resource="organisasi"]').forEach((select) => {
+    void loadFormResourceOptions("organisasi", select.id, (row) => row.nama);
+  });
 }
 
 function getExportableResources() {
@@ -1620,6 +2060,10 @@ function openDemoDashboard() {
 }
 
 async function openApiDashboard(user) {
+  cashFlowRows = [];
+  cashFlowLoaded = false;
+  cashFlowLoading = false;
+  cashFlowError = "";
   const [summary, announcementResponse, notificationResponse] = await Promise.all([
     ["warga.read", "laporan_keuangan.read"].every((permission) =>
       userCanUsePermission(user, permission, true)
@@ -1789,6 +2233,306 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  const markAllNotificationsButton = target.closest("[data-mark-all-notifications]");
+  if (markAllNotificationsButton) {
+    markAllNotificationsButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request("/notifications/read-all", { method: "POST", body: {} });
+      await reloadNotifications();
+      refreshActiveFeatureData();
+      showToast(result.message || "Semua notifikasi ditandai sudah dibaca.");
+    } catch (error) {
+      markAllNotificationsButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const markNotificationButton = target.closest("[data-mark-notification]");
+  if (markNotificationButton) {
+    markNotificationButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request(`/notifications/${markNotificationButton.dataset.markNotification}/read`, {
+        method: "POST",
+        body: {}
+      });
+      await reloadNotifications();
+      refreshActiveFeatureData();
+      showToast(result.message || "Notifikasi ditandai sudah dibaca.");
+    } catch (error) {
+      markNotificationButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const residentEditButton = target.closest("[data-edit-resident]");
+  if (residentEditButton) {
+    const name = window.prompt("Nama lengkap:", residentEditButton.dataset.residentName || "");
+    if (name === null) {
+      return;
+    }
+    const phone = window.prompt("Nomor telepon:", residentEditButton.dataset.residentPhone || "");
+    if (phone === null) {
+      return;
+    }
+    residentEditButton.disabled = true;
+    try {
+      await window.RtrwApi.request(`/residents/${residentEditButton.dataset.editResident}`, {
+        method: "PATCH",
+        body: {
+          name: name.trim(),
+          phone: phone.trim(),
+          organizationId: Number(residentEditButton.dataset.residentOrganization)
+        }
+      });
+      showToast("Data warga berhasil diperbarui.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      residentEditButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const familyEditButton = target.closest("[data-edit-family]");
+  if (familyEditButton) {
+    const address = window.prompt("Alamat:", familyEditButton.dataset.familyAddress || "");
+    if (address === null) {
+      return;
+    }
+    const houseNumber = window.prompt("Nomor rumah:", familyEditButton.dataset.familyHouseNumber || "");
+    if (houseNumber === null) {
+      return;
+    }
+    const housingType = window.prompt(
+      "Jenis hunian (milik_sendiri, kontrak, kos, kosong):",
+      familyEditButton.dataset.familyHousingType || "milik_sendiri"
+    );
+    if (housingType === null) {
+      return;
+    }
+    if (!["milik_sendiri", "kontrak", "kos", "kosong"].includes(housingType)) {
+      showToast("Jenis hunian tidak valid.");
+      return;
+    }
+    familyEditButton.disabled = true;
+    try {
+      await window.RtrwApi.request(`/families/${familyEditButton.dataset.editFamily}`, {
+        method: "PATCH",
+        body: {
+          address: address.trim(),
+          houseNumber: houseNumber.trim(),
+          housingType,
+          organizationId: Number(familyEditButton.dataset.familyOrganization)
+        }
+      });
+      showToast("Data keluarga berhasil diperbarui.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      familyEditButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const contentEditButton = target.closest("[data-edit-announcement], [data-edit-activity]");
+  if (contentEditButton) {
+    const isAnnouncement = contentEditButton.hasAttribute("data-edit-announcement");
+    const currentTitle = isAnnouncement
+      ? contentEditButton.dataset.announcementTitle
+      : contentEditButton.dataset.activityTitle;
+    const title = window.prompt("Judul:", currentTitle || "");
+    if (title === null) {
+      return;
+    }
+    const currentBody = isAnnouncement
+      ? contentEditButton.dataset.announcementBody
+      : contentEditButton.dataset.activityDescription;
+    const bodyText = window.prompt(isAnnouncement ? "Isi pengumuman:" : "Deskripsi kegiatan:", currentBody || "");
+    if (bodyText === null) {
+      return;
+    }
+    contentEditButton.disabled = true;
+    try {
+      const requestBody = isAnnouncement
+        ? {
+          title: title.trim(),
+          body: bodyText.trim(),
+          organizationId: Number(contentEditButton.dataset.announcementOrganization),
+          rtId: contentEditButton.dataset.announcementRt ? Number(contentEditButton.dataset.announcementRt) : null,
+          publishAt: contentEditButton.dataset.announcementPublish || null,
+          expiresAt: contentEditButton.dataset.announcementExpires || null
+        }
+        : {
+          title: title.trim(),
+          description: bodyText.trim(),
+          organizationId: Number(contentEditButton.dataset.activityOrganization),
+          rtId: contentEditButton.dataset.activityRt ? Number(contentEditButton.dataset.activityRt) : null,
+          type: contentEditButton.dataset.activityType,
+          startAt: contentEditButton.dataset.activityStart,
+          endAt: contentEditButton.dataset.activityEnd || null,
+          location: contentEditButton.dataset.activityLocation || ""
+        };
+      const endpoint = isAnnouncement
+        ? `/announcements/${contentEditButton.dataset.editAnnouncement}`
+        : `/activities/${contentEditButton.dataset.editActivity}`;
+      await window.RtrwApi.request(endpoint, { method: "PATCH", body: requestBody });
+      showToast(isAnnouncement ? "Pengumuman berhasil diperbarui." : "Kegiatan berhasil diperbarui.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      contentEditButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const deleteActionButton = target.closest("[data-delete-resident], [data-delete-family], [data-delete-announcement], [data-delete-activity]");
+  if (deleteActionButton) {
+    const residentId = deleteActionButton.dataset.deleteResident;
+    const familyId = deleteActionButton.dataset.deleteFamily;
+    const announcementId = deleteActionButton.dataset.deleteAnnouncement;
+    const activityId = deleteActionButton.dataset.deleteActivity;
+    const entityName = residentId ? "data warga" : familyId ? "keluarga" : announcementId ? "pengumuman" : "kegiatan";
+    if (!window.confirm(`Apakah Anda yakin ingin mengarsipkan ${entityName} ini?`)) {
+      return;
+    }
+    const organizationId = Number(
+      deleteActionButton.dataset.residentOrganization
+      || deleteActionButton.dataset.familyOrganization
+      || deleteActionButton.dataset.announcementOrganization
+      || deleteActionButton.dataset.activityOrganization
+    );
+    const endpoint = residentId ? `/residents/${residentId}`
+      : familyId ? `/families/${familyId}`
+        : announcementId ? `/announcements/${announcementId}`
+          : `/activities/${activityId}`;
+    deleteActionButton.disabled = true;
+    try {
+      await window.RtrwApi.request(`${endpoint}?organizationId=${organizationId}`, { method: "DELETE" });
+      showToast(`${entityName.charAt(0).toLocaleUpperCase("id-ID")}${entityName.slice(1)} berhasil diarsipkan.`);
+      refreshActiveFeatureData();
+    } catch (error) {
+      deleteActionButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const cancelInvoiceButton = target.closest("[data-cancel-invoice]");
+  if (cancelInvoiceButton) {
+    if (!window.confirm("Batalkan tagihan ini? Riwayat yang sudah memiliki pembayaran tidak dapat dibatalkan.")) {
+      return;
+    }
+    cancelInvoiceButton.disabled = true;
+    try {
+      await window.RtrwApi.request(
+        `/invoices/${cancelInvoiceButton.dataset.cancelInvoice}?organizationId=${Number(cancelInvoiceButton.dataset.invoiceOrganization)}`,
+        { method: "DELETE" }
+      );
+      showToast("Tagihan berhasil dibatalkan.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      cancelInvoiceButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const feeCategoryEditButton = target.closest("[data-edit-fee-category]");
+  if (feeCategoryEditButton) {
+    const name = window.prompt("Nama kategori:", feeCategoryEditButton.dataset.categoryName || "");
+    if (name === null) {
+      return;
+    }
+    const type = window.prompt(
+      "Jenis iuran (wajib atau sukarela):",
+      feeCategoryEditButton.dataset.categoryType || "wajib"
+    );
+    if (type === null) {
+      return;
+    }
+    if (!["wajib", "sukarela"].includes(type)) {
+      showToast("Jenis iuran tidak valid.");
+      return;
+    }
+    const description = window.prompt("Deskripsi:", feeCategoryEditButton.dataset.categoryDescription || "");
+    if (description === null) {
+      return;
+    }
+    feeCategoryEditButton.disabled = true;
+    try {
+      await window.RtrwApi.request(
+        `/fee-categories/${feeCategoryEditButton.dataset.editFeeCategory}?organizationId=${Number(feeCategoryEditButton.dataset.categoryOrganization)}`,
+        {
+          method: "PATCH",
+          body: { name: name.trim(), type, description: description.trim() }
+        }
+      );
+      showToast("Kategori iuran berhasil diperbarui.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      feeCategoryEditButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const feeRuleEditButton = target.closest("[data-edit-fee-rule]");
+  if (feeRuleEditButton) {
+    const amount = window.prompt("Nominal tarif (Rp):", feeRuleEditButton.dataset.feeRuleAmount || "");
+    if (amount === null) {
+      return;
+    }
+    if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(amount.trim()) || Number(amount) <= 0) {
+      showToast("Nominal tarif harus berupa angka positif (maksimal dua angka desimal).");
+      return;
+    }
+    feeRuleEditButton.disabled = true;
+    try {
+      await window.RtrwApi.request(
+        `/fee-rules/${feeRuleEditButton.dataset.editFeeRule}?organizationId=${Number(feeRuleEditButton.dataset.feeRuleOrganization)}`,
+        { method: "PATCH", body: { amount: Number(amount) } }
+      );
+      showToast("Tarif iuran berhasil diperbarui.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      feeRuleEditButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const feeRuleButton = target.closest("[data-deactivate-fee-rule]");
+  const feeCategoryButton = target.closest("[data-deactivate-category]");
+  const feeEntityButton = feeRuleButton || feeCategoryButton;
+  if (feeEntityButton) {
+    const isRule = Boolean(feeRuleButton);
+    const entityId = isRule
+      ? feeRuleButton.dataset.deactivateFeeRule
+      : feeCategoryButton.dataset.deactivateCategory;
+    const organizationId = Number(
+      isRule ? feeRuleButton.dataset.feeRuleOrganization : feeCategoryButton.dataset.categoryOrganization
+    );
+    const entityName = isRule ? "aturan tarif" : "kategori iuran";
+    if (!window.confirm(`Nonaktifkan ${entityName} ini? Riwayat tagihan yang sudah dibuat tidak akan berubah.`)) {
+      return;
+    }
+    feeEntityButton.disabled = true;
+    try {
+      await window.RtrwApi.request(
+        `/${isRule ? "fee-rules" : "fee-categories"}/${entityId}?organizationId=${organizationId}`,
+        { method: "DELETE" }
+      );
+      showToast(`${entityName.charAt(0).toLocaleUpperCase("id-ID")}${entityName.slice(1)} berhasil dinonaktifkan.`);
+      refreshActiveFeatureData();
+    } catch (error) {
+      feeEntityButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
   const exportButton = target.closest("[data-export-report]");
   if (exportButton) {
     void exportReports(exportButton.dataset.exportReport);
@@ -1892,6 +2636,126 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  const rejectRegistrationButton = target.closest("[data-reject-registration]");
+  if (rejectRegistrationButton) {
+    if (!window.confirm("Tolak pendaftaran ini? Akun akan dinonaktifkan dan tidak dapat masuk.")) {
+      return;
+    }
+    rejectRegistrationButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request(`/registrations/${rejectRegistrationButton.dataset.rejectRegistration}/reject`, {
+        method: "POST",
+        body: {}
+      });
+      showToast(result.message || "Pendaftaran ditolak.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      rejectRegistrationButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const revokeSessionButton = target.closest("[data-revoke-session]");
+  if (revokeSessionButton) {
+    if (!window.confirm("Cabut sesi perangkat ini? Perangkat tersebut harus masuk kembali.")) {
+      return;
+    }
+    revokeSessionButton.disabled = true;
+    try {
+      const sessionId = Number(revokeSessionButton.dataset.revokeSession);
+      const result = await window.RtrwApi.request(`/sessions/${sessionId}/revoke`, {
+        method: "POST",
+        body: {}
+      });
+      showToast(result.message || "Sesi perangkat berhasil dicabut.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      revokeSessionButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const complaintStatusButton = target.closest("[data-complaint-status]");
+  if (complaintStatusButton) {
+    const response = window.prompt("Tanggapan untuk pelapor (opsional):", "");
+    if (response === null) {
+      return;
+    }
+    complaintStatusButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request(`/complaints/${complaintStatusButton.dataset.complaintId}/decision`, {
+        method: "POST",
+        body: {
+          status: complaintStatusButton.dataset.complaintStatus,
+          organizationId: Number(complaintStatusButton.dataset.complaintOrganization),
+          response: response.trim()
+        }
+      });
+      showToast(result.message || "Tindak lanjut pengaduan berhasil disimpan.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      complaintStatusButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const activityAttendanceButton = target.closest("[data-activity-attendance]");
+  if (activityAttendanceButton) {
+    activityAttendanceButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request(`/activities/${activityAttendanceButton.dataset.activityId}/attendance`, {
+        method: "POST",
+        body: {
+          status: activityAttendanceButton.dataset.activityAttendance,
+          organizationId: Number(activityAttendanceButton.dataset.activityOrganization)
+        }
+      });
+      showToast(result.message || "Konfirmasi kehadiran berhasil disimpan.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      activityAttendanceButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
+  const surveyAnswerButton = target.closest("[data-survey-answer]");
+  if (surveyAnswerButton) {
+    const ratingInput = window.prompt("Berikan penilaian dari 1 sampai 5:", "5");
+    if (ratingInput === null) {
+      return;
+    }
+    const rating = Number(ratingInput);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      showToast("Penilaian harus berupa angka 1 sampai 5.");
+      return;
+    }
+    const comment = window.prompt("Komentar (opsional):", "");
+    if (comment === null) {
+      return;
+    }
+    surveyAnswerButton.disabled = true;
+    try {
+      const result = await window.RtrwApi.request(`/surveys/${surveyAnswerButton.dataset.surveyAnswer}/responses`, {
+        method: "POST",
+        body: {
+          rating,
+          comment: comment.trim(),
+          organizationId: Number(surveyAnswerButton.dataset.surveyOrganization)
+        }
+      });
+      showToast(result.message || "Jawaban survei berhasil disimpan.");
+      refreshActiveFeatureData();
+    } catch (error) {
+      surveyAnswerButton.disabled = false;
+      showToast(error.message);
+    }
+    return;
+  }
+
   const paymentDecisionButton = target.closest("[data-payment-decision]");
   if (paymentDecisionButton) {
     const decision = paymentDecisionButton.dataset.paymentDecision;
@@ -1910,6 +2774,31 @@ document.addEventListener("click", async (event) => {
     } catch (error) {
       paymentDecisionButton.disabled = false;
       showToast(error.message);
+    }
+    return;
+  }
+
+  const paymentReceiptButton = target.closest("[data-payment-receipt]");
+  if (paymentReceiptButton) {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      showToast("Izinkan pop-up untuk membuka kuitansi.");
+      return;
+    }
+    paymentReceiptButton.disabled = true;
+    try {
+      const receipt = await window.RtrwApi.request(
+        `/payments/${paymentReceiptButton.dataset.paymentReceipt}/receipt?organizationId=${Number(paymentReceiptButton.dataset.paymentOrganization)}`
+      );
+      printWindow.opener = null;
+      printWindow.document.write(`<!doctype html><html lang="id"><meta charset="utf-8"><title>Kuitansi ${escapeHtml(receipt.number)}</title><body><main><h1>Kuitansi Pembayaran</h1><p>Nomor: ${escapeHtml(receipt.number)}</p><p>Nama: ${escapeHtml(receipt.residentName)}</p><p>Tagihan: ${escapeHtml(receipt.invoiceNumber)}</p><p>Nominal: ${escapeHtml(formatRupiah(receipt.amount))}</p><p>Metode: ${escapeHtml(receipt.method)}</p><p>Dibayar: ${escapeHtml(receipt.paidAt)}</p><p>Diterbitkan: ${escapeHtml(receipt.issuedAt)}</p><button onclick="window.print()">Cetak / Simpan PDF</button></main></body></html>`);
+      printWindow.document.close();
+      showToast("Kuitansi siap dicetak atau disimpan sebagai PDF.");
+    } catch (error) {
+      printWindow.close();
+      showToast(error.message);
+    } finally {
+      paymentReceiptButton.disabled = false;
     }
     return;
   }
@@ -2082,6 +2971,71 @@ pageContent.addEventListener("input", (event) => {
   }
 });
 
+pageContent.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLSelectElement)) {
+    return;
+  }
+  if (event.target.id === "payment-method") {
+    const reference = document.querySelector("#payment-reference");
+    reference.required = event.target.value === "transfer";
+    return;
+  }
+  if (event.target.id === "cash-transaction-type") {
+    const categoryField = document.querySelector("#cash-category-field");
+    const category = document.querySelector("#cash-transaction-category");
+    const isExpense = event.target.value === "keluar";
+    categoryField.hidden = !isExpense;
+    category.required = isExpense;
+    category.disabled = isExpense && category.options.length <= 1;
+    return;
+  }
+  if (event.target.id === "assignment-role") {
+    const roleCode = event.target.selectedOptions[0]?.dataset.roleCode;
+    const region = document.querySelector("#assignment-region");
+    const regionLabel = document.querySelector("#assignment-region-label");
+    const needsOrganization = roleCode !== "super_admin";
+    region.required = needsOrganization;
+    region.disabled = needsOrganization && region.options.length <= 1;
+    regionLabel.textContent = roleCode === "ketua_rt"
+      ? "Pilih organisasi dan RT"
+      : roleCode === "ketua_rw"
+        ? "Pilih organisasi dan RW"
+        : "Pilih organisasi";
+    return;
+  }
+  if (event.target.id === "invoice-family") {
+    const organizationId = event.target.selectedOptions[0]?.dataset.organizationId;
+    ["invoice-period", "invoice-category"].forEach((selectId) => {
+      const select = document.querySelector(`#${selectId}`);
+      if (!select) {
+        return;
+      }
+      Array.from(select.options).forEach((option, index) => {
+        option.hidden = index > 0 && organizationId
+          && option.dataset.organizationId !== organizationId;
+      });
+      if (select.selectedOptions[0]?.hidden) {
+        select.value = "";
+      }
+    });
+    return;
+  }
+  if (event.target.id === "fee-rule-category") {
+    const organizationId = event.target.selectedOptions[0]?.dataset.organizationId;
+    const region = document.querySelector("#fee-rule-rt");
+    if (!region) {
+      return;
+    }
+    Array.from(region.options).forEach((option, index) => {
+      option.hidden = index > 0 && organizationId
+        && option.dataset.organizationId !== organizationId;
+    });
+    if (region.selectedOptions[0]?.hidden) {
+      region.value = "";
+    }
+  }
+});
+
 pageContent.addEventListener("submit", async (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) {
@@ -2146,6 +3100,7 @@ pageContent.addEventListener("submit", async (event) => {
       permission: "warga.create",
       body: () => ({
         familyId: Number(form.elements.familyId.value),
+        organizationId: operationOrganizationId(form, "rtId"),
         nik: form.elements.nik.value.trim(),
         name: form.elements.name.value.trim(),
         sex: form.elements.sex.value,
@@ -2162,6 +3117,7 @@ pageContent.addEventListener("submit", async (event) => {
       permission: "keluarga.create",
       body: () => ({
         rtId: Number(form.elements.rtId.value),
+        organizationId: operationOrganizationId(form, "rtId"),
         familyNumber: form.elements.familyNumber.value.trim(),
         address: form.elements.address.value.trim(),
         houseNumber: form.elements.houseNumber.value.trim(),
@@ -2169,11 +3125,25 @@ pageContent.addEventListener("submit", async (event) => {
       }),
       success: "Data keluarga berhasil ditambahkan."
     },
+    "resident-mutation-form": {
+      endpoint: "/mutations",
+      permission: "mutasi_warga.create",
+      body: () => ({
+        residentId: Number(form.elements.residentId.value),
+        organizationId: operationOrganizationId(form, "residentId"),
+        type: form.elements.type.value,
+        effectiveDate: form.elements.effectiveDate.value,
+        originDestination: form.elements.originDestination.value.trim(),
+        note: form.elements.note.value.trim()
+      }),
+      success: "Mutasi warga berhasil dicatat."
+    },
     "invoice-create-form": {
       endpoint: "/invoices",
       permission: "tagihan.create",
       body: () => ({
         familyId: Number(form.elements.familyId.value),
+        organizationId: operationOrganizationId(form, "familyId"),
         periodId: Number(form.elements.periodId.value),
         categoryId: Number(form.elements.categoryId.value),
         amount: Number(form.elements.amount.value),
@@ -2182,12 +3152,105 @@ pageContent.addEventListener("submit", async (event) => {
       }),
       success: "Tagihan berhasil dibuat."
     },
+    "billing-period-form": {
+      endpoint: "/billing-periods",
+      permission: "tagihan.create",
+      body: () => ({
+        organizationId: operationOrganizationId(form, "organizationId"),
+        name: form.elements.name.value.trim(),
+        startDate: form.elements.startDate.value,
+        endDate: form.elements.endDate.value
+      }),
+      success: "Periode tagihan berhasil diterbitkan."
+    },
+    "invoice-generation-form": {
+      endpoint: "/invoices/generate",
+      permission: "tagihan.create",
+      body: () => ({
+        periodId: Number(form.elements.periodId.value),
+        organizationId: operationOrganizationId(form, "periodId"),
+        dueDate: form.elements.dueDate.value
+      }),
+      success: (result) => `Tagihan otomatis selesai: ${result.created} dibuat, ${result.skipped} dilewati.`
+    },
+    "fee-category-form": {
+      endpoint: "/fee-categories",
+      permission: "kategori_iuran.create",
+      body: () => ({
+        organizationId: operationOrganizationId(form, "organizationId"),
+        name: form.elements.name.value.trim(),
+        type: form.elements.type.value,
+        description: form.elements.description.value.trim()
+      }),
+      success: "Kategori iuran berhasil dibuat."
+    },
+    "fee-rule-form": {
+      endpoint: "/fee-rules",
+      permission: "kategori_iuran.create",
+      body: () => ({
+        organizationId: operationOrganizationId(form, "categoryId"),
+        categoryId: Number(form.elements.categoryId.value),
+        rtId: form.elements.rtId.value ? Number(form.elements.rtId.value) : null,
+        housingType: form.elements.housingType.value || null,
+        amount: Number(form.elements.amount.value),
+        cycle: form.elements.cycle.value,
+        dueDay: Number(form.elements.dueDay.value),
+        installments: form.elements.installments.checked,
+        startsAt: form.elements.startsAt.value,
+        endsAt: form.elements.endsAt.value || null
+      }),
+      success: "Aturan tarif iuran berhasil dibuat."
+    },
+    "payment-create-form": {
+      endpoint: "/payments",
+      permission: "pembayaran.create",
+      body: () => ({
+        invoiceId: Number(form.elements.invoiceId.value),
+        organizationId: operationOrganizationId(form, "invoiceId"),
+        method: form.elements.method.value,
+        amount: Number(form.elements.amount.value),
+        reference: form.elements.reference.value.trim()
+      }),
+      success: "Pembayaran berhasil dicatat."
+    },
+    "cash-transaction-form": {
+      endpoint: "/cash-transactions",
+      permission: "laporan_keuangan.create",
+      body: () => ({
+        type: form.elements.type.value,
+        organizationId: operationOrganizationId(form, "categoryId"),
+        categoryId: form.elements.type.value === "keluar" ? Number(form.elements.categoryId.value) : null,
+        amount: Number(form.elements.amount.value),
+        date: form.elements.date.value,
+        description: form.elements.description.value.trim()
+      }),
+      success: "Transaksi kas berhasil dicatat."
+    },
+    "user-assignment-form": {
+      endpoint: () => `/users/${Number(form.elements.userId.value)}/assignment`,
+      method: "PATCH",
+      permission: "pengguna.update",
+      body: () => {
+        const roleCode = form.elements.roleId.selectedOptions[0]?.dataset.roleCode;
+        const [organizationId, rwId, rtId] = form.elements.region.value
+          ? form.elements.region.value.split(":").map(Number)
+          : [];
+        return {
+          roleId: Number(form.elements.roleId.value),
+          organizationId: roleCode === "super_admin" ? null : organizationId,
+          rwId: roleCode === "ketua_rw" || roleCode === "warga" ? rwId : null,
+          rtId: roleCode === "ketua_rt" || roleCode === "warga" ? rtId : null
+        };
+      },
+      success: "Peran dan penugasan wilayah berhasil diperbarui."
+    },
     "announcement-create-form": {
       endpoint: "/announcements",
       permission: "pengumuman.create",
       body: () => ({
         title: form.elements.title.value.trim(),
         body: form.elements.body.value.trim(),
+        organizationId: operationOrganizationId(form, "rtId"),
         publishAt: form.elements.publishAt.value.replace("T", " ") || null,
         expiresAt: form.elements.expiresAt.value.replace("T", " ") || null,
         rtId: currentUser.restrictedPermissions?.includes("pengumuman.create")
@@ -2201,6 +3264,7 @@ pageContent.addEventListener("submit", async (event) => {
       permission: "kegiatan.create",
       body: () => ({
         title: form.elements.title.value.trim(),
+        organizationId: operationOrganizationId(form, "rtId"),
         type: form.elements.type.value,
         startAt: form.elements.startAt.value.replace("T", " "),
         endAt: form.elements.endAt.value.replace("T", " ") || null,
@@ -2211,6 +3275,17 @@ pageContent.addEventListener("submit", async (event) => {
           : null
       }),
       success: "Kegiatan berhasil disimpan."
+    },
+    "complaint-create-form": {
+      endpoint: "/complaints",
+      permission: "pengaduan.create",
+      body: () => ({
+        category: form.elements.category.value,
+        title: form.elements.title.value.trim(),
+        description: form.elements.description.value.trim(),
+        private: form.elements.private.checked
+      }),
+      success: "Pengaduan berhasil dikirim."
     }
   }[form.id];
 
@@ -2231,12 +3306,24 @@ pageContent.addEventListener("submit", async (event) => {
     }
     submitButton.disabled = true;
     try {
-      await window.RtrwApi.request(workspaceFormConfig.endpoint, {
-        method: "POST",
+      const result = await window.RtrwApi.request(
+        typeof workspaceFormConfig.endpoint === "function"
+          ? workspaceFormConfig.endpoint()
+          : workspaceFormConfig.endpoint,
+        {
+        method: workspaceFormConfig.method || "POST",
         body: workspaceFormConfig.body()
       });
       form.reset();
-      showToast(workspaceFormConfig.success);
+      showToast(typeof workspaceFormConfig.success === "function"
+        ? workspaceFormConfig.success(result)
+        : workspaceFormConfig.success);
+      if (form.id === "billing-period-form") {
+        await Promise.all([
+          loadFormResourceOptions("periode-tagihan", "invoice-period", (row) => row.nama, (row) => row.status === "terbit"),
+          loadFormResourceOptions("periode-tagihan", "invoice-generation-period", (row) => row.nama, (row) => row.status === "terbit")
+        ]);
+      }
       refreshActiveFeatureData();
     } catch (error) {
       showToast(error.message);

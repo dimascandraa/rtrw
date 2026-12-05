@@ -8,6 +8,8 @@
 | **Deadline** | 26 November 2026 |
 | **Status** | Draf untuk dikonfirmasi Project Leader (Dimas) |
 
+> **Pembaruan setelah presentasi (5 Desember 2026):** atas arahan dosen, implementasi desktop dialihkan dari Java Swing ke Electron. Electron menggunakan aplikasi web yang sudah ada agar UI dan alur tetap sama. Isi dokumen di bawah merekam rancangan Java Swing sebelumnya dan perlu ditinjau ulang untuk keputusan baru.
+
 ## 1. Keputusan
 
 **Desktop dibuat sebagai aplikasi Java Swing yang menjadi klien REST API untuk pengurus dan warga, dengan fitur yang dibatasi oleh izin backend.**

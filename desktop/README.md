@@ -1,14 +1,16 @@
-# Aplikasi Desktop: Sistem Informasi RT/RW
+# Aplikasi Desktop: Sistem Informasi RT/RW (Electron)
 
-Aplikasi desktop **Java Swing** untuk warga dan pengurus RT/RW. Fitur yang ditampilkan mengikuti izin dari backend; semua data dan aturan bisnis tetap berada di Backend PHP Native, dan hanya backend yang mengakses MySQL.
+Aplikasi desktop menggunakan **Electron** dan memuat aplikasi web RT/RW yang sama, sehingga tampilan, autentikasi, dan alur fiturnya mengikuti web. Panduan pengembangan Electron ada di [`electron/README.md`](electron/README.md).
 
 ```
 Web (HTML, CSS, JS) ─┐
 Mobile (Android Java) ┼── Backend REST API (PHP Native) ── MySQL
-Desktop (Java Swing) ─┘                                       <- folder ini
+Desktop (Electron + Web) ─┘
 ```
 
-Sesuai ketentuan repo: **tanpa framework dan tanpa library tambahan**. Hanya JDK (Swing, `java.net.http`). Parser JSON ditulis sendiri di `api/Json.java`. Jika kelompok ingin memakai library (misalnya FlatLaf), tunggu persetujuan tim dan dosen dulu.
+> Bagian di bawah ini merupakan panduan implementasi Java Swing lama dan dipertahankan sebagai referensi. Untuk versi desktop saat ini, gunakan panduan Electron.
+
+## Dokumentasi Java Swing lama
 
 Dokumen keputusan RT-026: [`docs/RT-026-kebutuhan-desktop.md`](docs/RT-026-kebutuhan-desktop.md)
 

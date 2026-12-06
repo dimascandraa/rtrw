@@ -65,6 +65,10 @@ final class ModulePanel extends JPanel {
         }
         if (target.startsWith("resource-")) {
             String resource = target.substring("resource-".length());
+            if ("warga".equals(api.userRoleCode())
+                    && ("warga".equals(resource) || "mutasi".equals(resource))) {
+                return false;
+            }
             String permission = resourcePermission(resource);
             return permission == null || api.hasPermission(permission);
         }
@@ -86,7 +90,7 @@ final class ModulePanel extends JPanel {
             case "payment-verification":
                 return api.hasPermissions("pembayaran.read", "pembayaran.update");
             case "report-export":
-                return api.hasPermission("laporan_keuangan.read");
+                return !"warga".equals(api.userRoleCode()) && api.hasPermission("laporan_keuangan.read");
             case "notification-list":
             case "account-settings":
             case "account-registration":

@@ -25,13 +25,11 @@ final class PaymentVerificationPanel extends DataTablePanel {
         Map<String, Object> row = selectedRow();
         Object value = row == null ? null : ApiData.firstValue(row, "id");
         if (!(value instanceof Number)) {
-            JOptionPane.showMessageDialog(this, "Pilih pembayaran dengan ID yang valid terlebih dahulu.",
-                    "Verifikasi Pembayaran", JOptionPane.WARNING_MESSAGE);
+            UiKit.message(this, "Verifikasi Pembayaran", "Pilih pembayaran dengan ID yang valid terlebih dahulu.", true);
             return;
         }
-        String note = JOptionPane.showInputDialog(this,
-                approve ? "Catatan verifikasi (opsional):" : "Alasan penolakan:",
-                approve ? "Verifikasi Pembayaran" : "Tolak Pembayaran", JOptionPane.QUESTION_MESSAGE);
+        String note = UiKit.prompt(this, approve ? "Verifikasi Pembayaran" : "Tolak Pembayaran",
+                approve ? "Catatan verifikasi (opsional):" : "Alasan penolakan:", "");
         if (note == null) {
             return;
         }
@@ -41,8 +39,7 @@ final class PaymentVerificationPanel extends DataTablePanel {
         if ("super_admin".equals(api.userRoleCode())) {
             Object organizationId = row.get("id_organisasi");
             if (!(organizationId instanceof Number) || ((Number) organizationId).longValue() < 1) {
-                JOptionPane.showMessageDialog(this, "ID organisasi pada baris tidak tersedia.",
-                        "Verifikasi Pembayaran", JOptionPane.ERROR_MESSAGE);
+                UiKit.message(this, "Verifikasi Pembayaran", "ID organisasi pada baris tidak tersedia.", true);
                 return;
             }
             body.put("organizationId", ((Number) organizationId).longValue());

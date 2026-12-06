@@ -11,6 +11,7 @@ function registerAccount(PDO $connection): void
     $emailInput = $body['email'] ?? '';
     $phoneInput = $body['phone'] ?? null;
     $password = $body['password'] ?? '';
+    $familyMembersInput = $body['familyMembers'] ?? '';
 
     if (!is_string($nameInput) || !is_string($emailInput) || !is_string($phoneInput)
         || !is_string($password)) {
@@ -19,6 +20,11 @@ function registerAccount(PDO $connection): void
     $name = trim($nameInput);
     $email = strtolower(trim($emailInput));
     $phone = trim($phoneInput);
+    if (!is_string($familyMembersInput) || trim($familyMembersInput) === ''
+        || strlen(trim($familyMembersInput)) > 2000) {
+        jsonError(422, 'validation_error', 'Daftar anggota keluarga wajib diisi dan maksimal 2000 karakter.');
+    }
+    $familyMembersJson = json_encode(trim($familyMembersInput), JSON_UNESCAPED_UNICODE);
     if ($name === '' || strlen($name) > 150
         || $phone === ''
         || ($email !== '' && (strlen($email) > 150 || filter_var($email, FILTER_VALIDATE_EMAIL) === false))
@@ -44,14 +50,15 @@ function registerAccount(PDO $connection): void
     $connection->beginTransaction();
     try {
         $insert = $connection->prepare(
-            'INSERT INTO pengguna (nama, email, telepon, hash_kata_sandi, status)
-            VALUES (:name, :email, :phone, :password_hash, \'menunggu_verifikasi\')'
+            'INSERT INTO pengguna (nama, email, telepon, hash_kata_sandi, status, anggota_keluarga_json)
+            VALUES (:name, :email, :phone, :password_hash, \'menunggu_verifikasi\', :family_members)'
         );
         $insert->execute([
             'name' => $name,
             'email' => $email === '' ? null : $email,
             'phone' => $phone === '' ? null : $phone,
             'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+            'family_members' => $familyMembersJson,
         ]);
         $userId = (int) $connection->lastInsertId();
         $audit = $connection->prepare(
@@ -268,7 +275,7 @@ function pendingRegistrations(PDO $connection, array $user): void
 {
     requireRegistrationApprover($user);
 
-    $query = 'SELECT u.id, u.nama, u.email, u.telepon, u.dibuat_pada,
+    $query = 'SELECT u.id, u.nama, u.email, u.telepon, u.anggota_keluarga_json, u.dibuat_pada,
             w.id AS id_warga, w.nama_lengkap AS nama_warga,
             rt.nomor_rt, rw.nomor_rw
         FROM pengguna u

@@ -86,6 +86,9 @@ function dispatchApi(PDO $connection, array $configuration): void
     if (preg_match('/\Aletters\/([1-9][0-9]*)\/decision\z/', $route, $letterMatch) === 1 && $method === 'POST') {
         decideLetterRequest($connection, authenticatedUser($connection), (int) $letterMatch[1]);
     }
+    if (preg_match('/\Aletters\/([1-9][0-9]*)\/pdf\z/', $route, $letterMatch) === 1 && $method === 'GET') {
+        letterPdf($connection, authenticatedUser($connection), (int) $letterMatch[1]);
+    }
     if ($route === 'families' && $method === 'POST') {
         createFamily($connection, authenticatedUser($connection));
     }
@@ -186,6 +189,9 @@ function dispatchApi(PDO $connection, array $configuration): void
     if (preg_match('/\Asurveys\/([1-9][0-9]*)\/responses\z/', $route, $surveyMatch) === 1 && $method === 'POST') {
         submitSurveyResponse($connection, authenticatedUser($connection), (int) $surveyMatch[1]);
     }
+    if ($route === 'surveys' && $method === 'POST') {
+        createSurvey($connection, authenticatedUser($connection));
+    }
 
     if ($route === 'dashboard/summary' && $method === 'GET') {
         dashboardSummary($connection, authenticatedUser($connection));
@@ -223,6 +229,7 @@ function dispatchApi(PDO $connection, array $configuration): void
         'registrations/pending' => ['GET'],
         'payments' => ['POST'],
         'letters' => ['POST'],
+        'surveys' => ['POST'],
         'dashboard/summary' => ['GET'],
         'reports/cash-flow' => ['GET'],
         'announcements' => ['GET'],
@@ -262,6 +269,9 @@ function dispatchApi(PDO $connection, array $configuration): void
     }
     if (preg_match('/\Aletters\/[1-9][0-9]*\/decision\z/', $route) === 1) {
         $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Aletters\/[1-9][0-9]*\/pdf\z/', $route) === 1) {
+        $knownRoutes[$route] = ['GET'];
     }
     if (preg_match('/\A(?:families|residents|invoices|announcements|activities)\/[1-9][0-9]*\z/', $route) === 1) {
         $knownRoutes[$route] = ['PATCH', 'DELETE'];

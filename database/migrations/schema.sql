@@ -124,6 +124,7 @@ CREATE TABLE peran_izin_akses (
 CREATE TABLE pengguna (
   id                          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   id_warga                    BIGINT UNSIGNED NULL COMMENT 'Akun terhubung ke warga; NULL untuk Super Admin',
+  anggota_keluarga_json       LONGTEXT NULL COMMENT 'Daftar anggota keluarga saat pendaftaran',
   nama                        VARCHAR(150) NOT NULL,
   email                       VARCHAR(150) NULL,
   telepon                     VARCHAR(20)  NULL,

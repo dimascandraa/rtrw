@@ -7,9 +7,6 @@ require_once dirname(__DIR__) . '/helpers/response.php';
 function cashFlowReport(PDO $connection, array $user): void
 {
     $permission = requirePermission($connection, $user, 'laporan_keuangan.read');
-    if ((int) $permission['terbatas'] === 1) {
-        jsonError(403, 'restricted_resource', 'Arus kas lingkungan tidak tersedia untuk akses keuangan terbatas.');
-    }
 
     $organizationId = $user['organization_id'];
     if ($user['role_code'] === 'super_admin' && isset($_GET['organizationId'])) {

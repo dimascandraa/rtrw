@@ -15,6 +15,11 @@ const modules = [
         title: "Laporan PDF/Excel",
         description: "Ekspor laporan kas, iuran, tunggakan, dan rekap pembayaran.",
         tables: ["transaksi_kas", "tagihan", "pembayaran"]
+      },
+      {
+        title: "Arus Kas",
+        description: "Lihat pemasukan dan pengeluaran kas lingkungan.",
+        tables: ["transaksi_kas"]
       }
     ]
   },
@@ -301,6 +306,46 @@ let featureLoading = false;
 let featureError = "";
 let featureRequestId = 0;
 let toastTimeout;
+
+function showAppDialog({ title, message, inputLabel = "", inputValue = "", confirmLabel = "OK", cancelLabel = "Batal", prompt = false }) {
+  const dialog = document.querySelector("#app-dialog");
+  const inputWrap = document.querySelector("#app-dialog-input-wrap");
+  const input = document.querySelector("#app-dialog-input");
+  const confirm = document.querySelector("#app-dialog-confirm");
+  const cancel = document.querySelector("#app-dialog-cancel");
+  document.querySelector("#app-dialog-title").textContent = title;
+  document.querySelector("#app-dialog-message").textContent = message;
+  document.querySelector("#app-dialog-input-label").textContent = inputLabel;
+  inputWrap.hidden = !prompt;
+  input.value = inputValue;
+  confirm.textContent = confirmLabel;
+  cancel.textContent = cancelLabel;
+  cancel.hidden = !prompt && cancelLabel === "";
+
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      confirm.removeEventListener("click", onConfirm);
+      cancel.removeEventListener("click", onCancel);
+      dialog.close();
+      resolve(value);
+    };
+    const onConfirm = () => finish(prompt ? input.value : true);
+    const onCancel = () => finish(prompt ? null : false);
+    confirm.addEventListener("click", onConfirm);
+    cancel.addEventListener("click", onCancel);
+    dialog.addEventListener("close", () => finish(prompt ? null : false), { once: true });
+    dialog.showModal();
+    if (prompt) input.focus();
+  });
+}
+
+function showAppConfirm(message, title = "Konfirmasi") {
+  return showAppDialog({ title, message, confirmLabel: "Ya", cancelLabel: "Tidak" });
+}
+
+function showAppPrompt(message, title = "Masukkan nilai", inputValue = "", inputLabel = "Nilai") {
+  return showAppDialog({ title, message, inputLabel, inputValue, confirmLabel: "Simpan", prompt: true });
+}
 
 function operationOrganizationId(form, resourceName) {
   if (currentUser.organizationId !== null && currentUser.organizationId !== undefined) {
@@ -846,12 +891,6 @@ function reportPrintHtml(sheets) {
 }
 
 async function exportReports(format) {
-  const printWindow = format === "pdf" ? window.open("", "_blank") : null;
-  if (format === "pdf" && !printWindow) {
-    showToast("Izinkan pop-up browser untuk mencetak laporan.");
-    return;
-  }
-
   try {
     showToast("Mengambil seluruh data laporan dari API...");
     const [cash, invoices, payments] = await Promise.all([
@@ -880,18 +919,10 @@ async function exportReports(format) {
       return;
     }
 
-    printWindow.document.open();
-    printWindow.document.write(reportPrintHtml(sheets));
-    printWindow.document.close();
-    window.setTimeout(() => {
-      printWindow.focus();
-      printWindow.print();
-    }, 500);
-    showToast("Laporan siap dicetak atau disimpan sebagai PDF.");
+    const blob = new Blob([reportPrintHtml(sheets)], { type: "text/html;charset=utf-8" });
+    saveBlob(blob, `laporan-rtrw-${new Date().toISOString().slice(0, 10)}.html`);
+    showToast("Laporan siap dibuka dan dicetak sebagai PDF.");
   } catch (error) {
-    if (printWindow) {
-      printWindow.close();
-    }
     showToast(error.message);
   }
 }
@@ -1102,6 +1133,26 @@ function renderFeatureForms(moduleId, featureIndex) {
       <option value="">Memuat organisasi...</option>
     </select>
   ` : "";
+
+  if (moduleId === "services" && featureIndex === 0
+    && ["super_admin", "admin_rw", "ketua_rw", "ketua_rt", "sekretaris"].includes(currentUser.roleCode)) {
+    forms.push(`
+      <form id="survey-create-form" class="workspace-form">
+        <h3>Buat survei kepuasan warga</h3>
+        ${organizationSelector("survey-organization")}
+        <label for="survey-title">Judul survei</label>
+        <input id="survey-title" name="title" maxlength="200" required>
+        <label for="survey-description">Deskripsi</label>
+        <textarea id="survey-description" name="description" maxlength="500" rows="3"></textarea>
+        <div class="form-field-row">
+          <div><label for="survey-starts">Mulai</label><input id="survey-starts" name="startsAt" type="datetime-local" required></div>
+          <div><label for="survey-ends">Berakhir</label><input id="survey-ends" name="endsAt" type="datetime-local" required></div>
+        </div>
+        <label class="checkbox-label"><input id="survey-anonymous" name="anonymous" type="checkbox"> Survei anonim</label>
+        <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Terbitkan survei</button>
+      </form>
+    `);
+  }
 
   if (moduleId === "access" && featureIndex === 2
     && userHasPermission(currentUser, "pengguna.update")) {
@@ -1339,6 +1390,11 @@ function renderFeatureForms(moduleId, featureIndex) {
         <input id="payment-amount" name="amount" type="number" min="1" step="1" required>
         <label for="payment-reference">Referensi transfer (wajib untuk transfer)</label>
         <input id="payment-reference" name="reference" maxlength="100" required>
+        <div id="payment-qris-preview" class="qris-preview" hidden>
+          <strong>QRIS Pembayaran</strong>
+          <div class="qris-pattern" aria-label="Kode QRIS pembayaran"><span>QR</span></div>
+          <p>Nominal: <strong id="payment-qris-amount">Rp0</strong></p>
+        </div>
         <button class="button button-primary" type="submit"${apiDisabled ? " disabled" : ""}>Kirim pembayaran</button>
         ${apiDisabled ? '<p class="registration-note">Masuk melalui API untuk mencatat pembayaran.</p>' : ""}
       </form>
@@ -1603,6 +1659,24 @@ function renderFeatureWorkspace(module, feature, featureIndex) {
       `${row.nomor_tagihan} · Sisa ${formatRupiah(Number(row.total_nominal) - Number(row.nominal_dibayar))}`,
       (row) => !["lunas", "batal"].includes(row.status)
     );
+    const methodInput = document.querySelector("#payment-method");
+    const amountInput = document.querySelector("#payment-amount");
+    const referenceInput = document.querySelector("#payment-reference");
+    const preview = document.querySelector("#payment-qris-preview");
+    const previewAmount = document.querySelector("#payment-qris-amount");
+    const syncPaymentMethod = () => {
+      const isQris = methodInput?.value === "qris";
+      if (preview) preview.hidden = !isQris;
+      if (referenceInput) {
+        referenceInput.required = methodInput?.value !== "tunai";
+        referenceInput.disabled = isQris;
+        if (isQris) referenceInput.value = "";
+      }
+      if (previewAmount) previewAmount.textContent = formatRupiah(Number(amountInput?.value || 0));
+    };
+    methodInput?.addEventListener("change", syncPaymentMethod);
+    amountInput?.addEventListener("input", syncPaymentMethod);
+    syncPaymentMethod();
   }
   if (module.id === "finance" && featureIndex === 5
     && userHasPermission(currentUser, "laporan_keuangan.create")) {
@@ -2268,11 +2342,11 @@ document.addEventListener("click", async (event) => {
 
   const residentEditButton = target.closest("[data-edit-resident]");
   if (residentEditButton) {
-    const name = window.prompt("Nama lengkap:", residentEditButton.dataset.residentName || "");
+    const name = await showAppPrompt("Nama lengkap:", "Ubah Data Warga", residentEditButton.dataset.residentName || "", "Nama lengkap");
     if (name === null) {
       return;
     }
-    const phone = window.prompt("Nomor telepon:", residentEditButton.dataset.residentPhone || "");
+    const phone = await showAppPrompt("Nomor telepon:", "Ubah Data Warga", residentEditButton.dataset.residentPhone || "", "Nomor telepon");
     if (phone === null) {
       return;
     }
@@ -2297,16 +2371,17 @@ document.addEventListener("click", async (event) => {
 
   const familyEditButton = target.closest("[data-edit-family]");
   if (familyEditButton) {
-    const address = window.prompt("Alamat:", familyEditButton.dataset.familyAddress || "");
+    const address = await showAppPrompt("Alamat:", "Ubah Data Keluarga", familyEditButton.dataset.familyAddress || "", "Alamat");
     if (address === null) {
       return;
     }
-    const houseNumber = window.prompt("Nomor rumah:", familyEditButton.dataset.familyHouseNumber || "");
+    const houseNumber = await showAppPrompt("Nomor rumah:", "Ubah Data Keluarga", familyEditButton.dataset.familyHouseNumber || "", "Nomor rumah");
     if (houseNumber === null) {
       return;
     }
-    const housingType = window.prompt(
+    const housingType = await showAppPrompt(
       "Jenis hunian (milik_sendiri, kontrak, kos, kosong):",
+      "Ubah Data Keluarga",
       familyEditButton.dataset.familyHousingType || "milik_sendiri"
     );
     if (housingType === null) {
@@ -2342,14 +2417,14 @@ document.addEventListener("click", async (event) => {
     const currentTitle = isAnnouncement
       ? contentEditButton.dataset.announcementTitle
       : contentEditButton.dataset.activityTitle;
-    const title = window.prompt("Judul:", currentTitle || "");
+    const title = await showAppPrompt("Judul:", "Ubah Konten", currentTitle || "", "Judul");
     if (title === null) {
       return;
     }
     const currentBody = isAnnouncement
       ? contentEditButton.dataset.announcementBody
       : contentEditButton.dataset.activityDescription;
-    const bodyText = window.prompt(isAnnouncement ? "Isi pengumuman:" : "Deskripsi kegiatan:", currentBody || "");
+    const bodyText = await showAppPrompt(isAnnouncement ? "Isi pengumuman:" : "Deskripsi kegiatan:", "Ubah Konten", currentBody || "", "Konten");
     if (bodyText === null) {
       return;
     }
@@ -2394,7 +2469,7 @@ document.addEventListener("click", async (event) => {
     const announcementId = deleteActionButton.dataset.deleteAnnouncement;
     const activityId = deleteActionButton.dataset.deleteActivity;
     const entityName = residentId ? "data warga" : familyId ? "keluarga" : announcementId ? "pengumuman" : "kegiatan";
-    if (!window.confirm(`Apakah Anda yakin ingin mengarsipkan ${entityName} ini?`)) {
+    if (!(await showAppConfirm(`Apakah Anda yakin ingin mengarsipkan ${entityName} ini?`, "Arsipkan Data"))) {
       return;
     }
     const organizationId = Number(
@@ -2421,7 +2496,7 @@ document.addEventListener("click", async (event) => {
 
   const cancelInvoiceButton = target.closest("[data-cancel-invoice]");
   if (cancelInvoiceButton) {
-    if (!window.confirm("Batalkan tagihan ini? Riwayat yang sudah memiliki pembayaran tidak dapat dibatalkan.")) {
+    if (!(await showAppConfirm("Batalkan tagihan ini? Riwayat yang sudah memiliki pembayaran tidak dapat dibatalkan.", "Batalkan Tagihan"))) {
       return;
     }
     cancelInvoiceButton.disabled = true;
@@ -2441,12 +2516,13 @@ document.addEventListener("click", async (event) => {
 
   const feeCategoryEditButton = target.closest("[data-edit-fee-category]");
   if (feeCategoryEditButton) {
-    const name = window.prompt("Nama kategori:", feeCategoryEditButton.dataset.categoryName || "");
+    const name = await showAppPrompt("Nama kategori:", "Ubah Kategori", feeCategoryEditButton.dataset.categoryName || "", "Nama");
     if (name === null) {
       return;
     }
-    const type = window.prompt(
+    const type = await showAppPrompt(
       "Jenis iuran (wajib atau sukarela):",
+      "Ubah Kategori",
       feeCategoryEditButton.dataset.categoryType || "wajib"
     );
     if (type === null) {
@@ -2456,7 +2532,7 @@ document.addEventListener("click", async (event) => {
       showToast("Jenis iuran tidak valid.");
       return;
     }
-    const description = window.prompt("Deskripsi:", feeCategoryEditButton.dataset.categoryDescription || "");
+    const description = await showAppPrompt("Deskripsi:", "Ubah Kategori", feeCategoryEditButton.dataset.categoryDescription || "", "Deskripsi");
     if (description === null) {
       return;
     }
@@ -2480,7 +2556,7 @@ document.addEventListener("click", async (event) => {
 
   const feeRuleEditButton = target.closest("[data-edit-fee-rule]");
   if (feeRuleEditButton) {
-    const amount = window.prompt("Nominal tarif (Rp):", feeRuleEditButton.dataset.feeRuleAmount || "");
+    const amount = await showAppPrompt("Nominal tarif (Rp):", "Ubah Tarif", feeRuleEditButton.dataset.feeRuleAmount || "", "Nominal");
     if (amount === null) {
       return;
     }
@@ -2515,7 +2591,7 @@ document.addEventListener("click", async (event) => {
       isRule ? feeRuleButton.dataset.feeRuleOrganization : feeCategoryButton.dataset.categoryOrganization
     );
     const entityName = isRule ? "aturan tarif" : "kategori iuran";
-    if (!window.confirm(`Nonaktifkan ${entityName} ini? Riwayat tagihan yang sudah dibuat tidak akan berubah.`)) {
+    if (!(await showAppConfirm(`Nonaktifkan ${entityName} ini? Riwayat tagihan yang sudah dibuat tidak akan berubah.`, "Nonaktifkan"))) {
       return;
     }
     feeEntityButton.disabled = true;
@@ -2552,7 +2628,7 @@ document.addEventListener("click", async (event) => {
 
   const createBackupButton = target.closest("[data-create-backup]");
   if (createBackupButton) {
-    if (!window.confirm("Buat backup terenkripsi untuk seluruh database sekarang?")) {
+    if (!(await showAppConfirm("Buat backup terenkripsi untuk seluruh database sekarang?", "Buat Backup"))) {
       return;
     }
     createBackupButton.disabled = true;
@@ -2591,7 +2667,7 @@ document.addEventListener("click", async (event) => {
   const restoreBackupButton = target.closest("[data-restore-backup]");
   if (restoreBackupButton) {
     const backupId = Number(restoreBackupButton.dataset.restoreBackup);
-    if (!window.confirm(`Pemulihan dari backup #${backupId} akan mengganti seluruh data aktif dalam database. Backup pengaman akan dibuat terlebih dahulu. Lanjutkan?`)) {
+    if (!(await showAppConfirm(`Pemulihan dari backup #${backupId} akan mengganti seluruh data aktif dalam database. Backup pengaman akan dibuat terlebih dahulu. Lanjutkan?`, "Pulihkan Database"))) {
       return;
     }
     restoreBackupButton.disabled = true;
@@ -2613,7 +2689,7 @@ document.addEventListener("click", async (event) => {
 
   const approvalButton = target.closest("[data-approve-registration]");
   if (approvalButton) {
-    if (!window.confirm("Setujui pendaftaran ini sebagai akun Warga?")) {
+    if (!(await showAppConfirm("Setujui pendaftaran ini sebagai akun Warga?", "Setujui Pendaftaran"))) {
       return;
     }
     approvalButton.disabled = true;
@@ -2638,7 +2714,7 @@ document.addEventListener("click", async (event) => {
 
   const rejectRegistrationButton = target.closest("[data-reject-registration]");
   if (rejectRegistrationButton) {
-    if (!window.confirm("Tolak pendaftaran ini? Akun akan dinonaktifkan dan tidak dapat masuk.")) {
+    if (!(await showAppConfirm("Tolak pendaftaran ini? Akun akan dinonaktifkan dan tidak dapat masuk.", "Tolak Pendaftaran"))) {
       return;
     }
     rejectRegistrationButton.disabled = true;
@@ -2658,7 +2734,7 @@ document.addEventListener("click", async (event) => {
 
   const revokeSessionButton = target.closest("[data-revoke-session]");
   if (revokeSessionButton) {
-    if (!window.confirm("Cabut sesi perangkat ini? Perangkat tersebut harus masuk kembali.")) {
+    if (!(await showAppConfirm("Cabut sesi perangkat ini? Perangkat tersebut harus masuk kembali.", "Cabut Sesi"))) {
       return;
     }
     revokeSessionButton.disabled = true;
@@ -2679,7 +2755,7 @@ document.addEventListener("click", async (event) => {
 
   const complaintStatusButton = target.closest("[data-complaint-status]");
   if (complaintStatusButton) {
-    const response = window.prompt("Tanggapan untuk pelapor (opsional):", "");
+    const response = await showAppPrompt("Tanggapan untuk pelapor (opsional):", "Tanggapan Pengaduan", "", "Tanggapan");
     if (response === null) {
       return;
     }
@@ -2724,7 +2800,7 @@ document.addEventListener("click", async (event) => {
 
   const surveyAnswerButton = target.closest("[data-survey-answer]");
   if (surveyAnswerButton) {
-    const ratingInput = window.prompt("Berikan penilaian dari 1 sampai 5:", "5");
+    const ratingInput = await showAppPrompt("Berikan penilaian dari 1 sampai 5:", "Survei Kepuasan", "5", "Penilaian");
     if (ratingInput === null) {
       return;
     }
@@ -2733,7 +2809,7 @@ document.addEventListener("click", async (event) => {
       showToast("Penilaian harus berupa angka 1 sampai 5.");
       return;
     }
-    const comment = window.prompt("Komentar (opsional):", "");
+    const comment = await showAppPrompt("Komentar (opsional):", "Survei Kepuasan", "", "Komentar");
     if (comment === null) {
       return;
     }
@@ -2760,7 +2836,7 @@ document.addEventListener("click", async (event) => {
   if (paymentDecisionButton) {
     const decision = paymentDecisionButton.dataset.paymentDecision;
     const action = decision === "setuju" ? "memverifikasi" : "menolak";
-    if (!window.confirm(`Apakah Anda yakin ${action} pembayaran ini?`)) {
+    if (!(await showAppConfirm(`Apakah Anda yakin ${action} pembayaran ini?`, "Keputusan Pembayaran"))) {
       return;
     }
     paymentDecisionButton.disabled = true;
@@ -2780,22 +2856,15 @@ document.addEventListener("click", async (event) => {
 
   const paymentReceiptButton = target.closest("[data-payment-receipt]");
   if (paymentReceiptButton) {
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      showToast("Izinkan pop-up untuk membuka kuitansi.");
-      return;
-    }
     paymentReceiptButton.disabled = true;
     try {
       const receipt = await window.RtrwApi.request(
         `/payments/${paymentReceiptButton.dataset.paymentReceipt}/receipt?organizationId=${Number(paymentReceiptButton.dataset.paymentOrganization)}`
       );
-      printWindow.opener = null;
-      printWindow.document.write(`<!doctype html><html lang="id"><meta charset="utf-8"><title>Kuitansi ${escapeHtml(receipt.number)}</title><body><main><h1>Kuitansi Pembayaran</h1><p>Nomor: ${escapeHtml(receipt.number)}</p><p>Nama: ${escapeHtml(receipt.residentName)}</p><p>Tagihan: ${escapeHtml(receipt.invoiceNumber)}</p><p>Nominal: ${escapeHtml(formatRupiah(receipt.amount))}</p><p>Metode: ${escapeHtml(receipt.method)}</p><p>Dibayar: ${escapeHtml(receipt.paidAt)}</p><p>Diterbitkan: ${escapeHtml(receipt.issuedAt)}</p><button onclick="window.print()">Cetak / Simpan PDF</button></main></body></html>`);
-      printWindow.document.close();
-      showToast("Kuitansi siap dicetak atau disimpan sebagai PDF.");
+      const receiptHtml = `<!doctype html><html lang="id"><meta charset="utf-8"><title>Kuitansi ${escapeHtml(receipt.number)}</title><body><main><h1>Kuitansi Pembayaran</h1><p>Nomor: ${escapeHtml(receipt.number)}</p><p>Nama: ${escapeHtml(receipt.residentName)}</p><p>Tagihan: ${escapeHtml(receipt.invoiceNumber)}</p><p>Nominal: ${escapeHtml(formatRupiah(receipt.amount))}</p><p>Metode: ${escapeHtml(receipt.method)}</p><p>Dibayar: ${escapeHtml(receipt.paidAt)}</p><p>Diterbitkan: ${escapeHtml(receipt.issuedAt)}</p></main></body></html>`;
+      saveBlob(new Blob([receiptHtml], { type: "text/html;charset=utf-8" }), `kuitansi-${receipt.number}.html`);
+      showToast("Kuitansi berhasil diunduh.");
     } catch (error) {
-      printWindow.close();
       showToast(error.message);
     } finally {
       paymentReceiptButton.disabled = false;
@@ -2807,7 +2876,7 @@ document.addEventListener("click", async (event) => {
   if (letterDecisionButton) {
     const decision = letterDecisionButton.dataset.letterDecision;
     const label = decision === "setuju" ? "menyetujui" : "menolak";
-    if (!window.confirm(`Apakah Anda yakin ${label} pengajuan surat ini?`)) {
+    if (!(await showAppConfirm(`Apakah Anda yakin ${label} pengajuan surat ini?`, "Keputusan Surat"))) {
       return;
     }
     letterDecisionButton.disabled = true;
@@ -2817,6 +2886,15 @@ document.addEventListener("click", async (event) => {
         body: { keputusan: decision }
       });
       showToast(result.message || "Keputusan surat berhasil disimpan.");
+      if (decision === "setuju") {
+        try {
+          const pdfBlob = await window.RtrwApi.download(`/letters/${letterDecisionButton.dataset.letterId}/pdf`);
+          saveBlob(pdfBlob, `surat-${result.letterNumber || letterDecisionButton.dataset.letterId}.pdf`);
+          showToast(`Surat disetujui, bernomor ${result.letterNumber || "-"}, dan PDF telah diunduh.`);
+        } catch (downloadError) {
+          showToast(downloadError.message);
+        }
+      }
       const module = modules.find((item) => item.id === activeFeature?.moduleId);
       const feature = module?.features[activeFeature?.featureIndex];
       const endpoint = activeFeature ? resourcePath(activeFeature.moduleId, activeFeature.featureIndex) : null;
@@ -2929,7 +3007,8 @@ document.querySelector("#register-form").addEventListener("submit", async (event
         name: form.elements.name.value.trim(),
         email: form.elements.email.value.trim(),
         phone: form.elements.phone.value.trim(),
-        password: form.elements.password.value
+        password: form.elements.password.value,
+        familyMembers: form.elements.familyMembers.value.trim()
       }
     });
     form.reset();
@@ -3095,6 +3174,19 @@ pageContent.addEventListener("submit", async (event) => {
   }
 
   const workspaceFormConfig = {
+    "survey-create-form": {
+      endpoint: "/surveys",
+      permission: "warga.read",
+      body: () => ({
+        organizationId: operationOrganizationId(form, "survey-organization"),
+        title: form.elements.title.value.trim(),
+        description: form.elements.description.value.trim(),
+        startsAt: form.elements.startsAt.value,
+        endsAt: form.elements.endsAt.value,
+        anonymous: form.elements.anonymous.checked
+      }),
+      success: "Survei kepuasan warga berhasil diterbitkan."
+    },
     "resident-create-form": {
       endpoint: "/residents",
       permission: "warga.create",

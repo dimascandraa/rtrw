@@ -3,7 +3,6 @@ package id.rtrw.desktop.ui;
 import id.rtrw.desktop.api.ApiClient;
 import id.rtrw.desktop.api.ApiData;
 
-import javax.swing.JOptionPane;
 import java.util.Map;
 
 final class RegistrationApprovalPanel extends DataTablePanel {
@@ -21,16 +20,14 @@ final class RegistrationApprovalPanel extends DataTablePanel {
         Map<String, Object> row = selectedRow();
         Object value = row == null ? null : ApiData.firstValue(row, "id");
         if (!(value instanceof Number)) {
-            JOptionPane.showMessageDialog(this, "Pilih pendaftaran dengan ID yang valid terlebih dahulu.",
-                    "Verifikasi Akun", JOptionPane.WARNING_MESSAGE);
+            UiKit.message(this, "Verifikasi Akun", "Pilih pendaftaran dengan ID yang valid terlebih dahulu.", true);
             return;
         }
 
         long id = ((Number) value).longValue();
-        int answer = JOptionPane.showConfirmDialog(this,
-                "Setujui pendaftaran ini sebagai akun Warga?", "Setujui Akun",
-                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (answer == JOptionPane.YES_OPTION) {
+        Boolean answer = UiKit.confirm(this, "Setujui Akun",
+                "Setujui pendaftaran ini sebagai akun Warga?");
+        if (Boolean.TRUE.equals(answer)) {
             requestAsync(() -> api.approveRegistration(id), this::refresh);
         }
     }

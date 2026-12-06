@@ -71,10 +71,15 @@ final class DashboardPanel extends JPanel implements Refreshable {
         cards.setOpaque(false);
         cards.setAlignmentX(LEFT_ALIGNMENT);
         cards.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 124));
-        cards.add(statCard("Saldo kas", cashBalance, Theme.primary()));
-        cards.add(statCard("Tagihan lunas", paid, Theme.success()));
-        cards.add(statCard("Tunggakan", unpaid, Theme.danger()));
-        cards.add(statCard("Warga terdata", residents, Theme.text()));
+        if ("warga".equals(api.userRoleCode())) {
+            cards.setLayout(new GridLayout(1, 1, 14, 0));
+            cards.add(statCard("Arus kas", cashBalance, Theme.primary()));
+        } else {
+            cards.add(statCard("Saldo kas", cashBalance, Theme.primary()));
+            cards.add(statCard("Tagihan lunas", paid, Theme.success()));
+            cards.add(statCard("Tunggakan", unpaid, Theme.danger()));
+            cards.add(statCard("Warga terdata", residents, Theme.text()));
+        }
         center.add(cards);
         center.add(Box.createVerticalStrut(18));
 
@@ -86,8 +91,10 @@ final class DashboardPanel extends JPanel implements Refreshable {
         progressCard.add(paymentChart, BorderLayout.CENTER);
         progressCard.add(progressText, BorderLayout.SOUTH);
         progressCard.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 300));
-        center.add(progressCard);
-        center.add(Box.createVerticalStrut(12));
+        if (!"warga".equals(api.userRoleCode())) {
+            center.add(progressCard);
+            center.add(Box.createVerticalStrut(12));
+        }
         note.setAlignmentX(LEFT_ALIGNMENT);
         center.add(note);
 

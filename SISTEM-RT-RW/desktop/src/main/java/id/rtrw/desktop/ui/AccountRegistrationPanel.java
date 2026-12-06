@@ -9,6 +9,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
+import javax.swing.JTextArea;
+import javax.swing.JScrollPane;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
 import java.awt.GridLayout;
@@ -24,6 +26,7 @@ final class AccountRegistrationPanel extends JPanel {
     private final JTextField email = new JTextField();
     private final JTextField phone = new JTextField();
     private final JPasswordField password = new JPasswordField();
+    private final JTextArea familyMembers = new JTextArea(4, 36);
     private final JLabel status = UiKit.label(" ", 12f, false, Theme.muted());
     private final FlatButton submit = new FlatButton("Kirim Pendaftaran", FlatButton.Kind.PRIMARY);
 
@@ -46,6 +49,16 @@ final class AccountRegistrationPanel extends JPanel {
         addField(form, "Nomor telepon", phone);
         addField(form, "Kata sandi (minimal 8 karakter)", password);
         add(form);
+        add(Box.createVerticalStrut(12));
+        add(UiKit.label("Anggota keluarga", 12f, true, Theme.text()));
+        add(Box.createVerticalStrut(6));
+        familyMembers.setLineWrap(true);
+        familyMembers.setWrapStyleWord(true);
+        UiKit.styleField(familyMembers);
+        JScrollPane familyScroll = new JScrollPane(familyMembers);
+        familyScroll.setAlignmentX(LEFT_ALIGNMENT);
+        familyScroll.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 120));
+        add(familyScroll);
         add(Box.createVerticalStrut(12));
 
         status.setAlignmentX(LEFT_ALIGNMENT);
@@ -81,6 +94,7 @@ final class AccountRegistrationPanel extends JPanel {
         body.put("email", emailValue);
         body.put("phone", phoneValue);
         body.put("password", passwordValue);
+        body.put("familyMembers", familyMembers.getText().trim());
         submit.setEnabled(false);
         status.setForeground(Theme.muted());
         status.setText("Mengirim pendaftaran...");

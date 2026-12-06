@@ -3,7 +3,11 @@ package id.rtrw.desktop.ui;
 import id.rtrw.desktop.api.ApiClient;
 import id.rtrw.desktop.api.ApiData;
 
-import javax.swing.JOptionPane;
+import javax.swing.JFileChooser;
+import javax.swing.SwingWorker;
+import java.io.File;
+import java.nio.file.Files;
+import java.util.concurrent.ExecutionException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -25,14 +29,12 @@ final class LetterDecisionPanel extends DataTablePanel {
         Map<String, Object> row = selectedRow();
         Object value = row == null ? null : ApiData.firstValue(row, "id");
         if (!(value instanceof Number)) {
-            JOptionPane.showMessageDialog(this, "Pilih pengajuan surat dengan ID yang valid terlebih dahulu.",
-                    "Persetujuan Surat", JOptionPane.WARNING_MESSAGE);
+            UiKit.message(this, "Persetujuan Surat", "Pilih pengajuan surat dengan ID yang valid terlebih dahulu.", true);
             return;
         }
 
-        String note = JOptionPane.showInputDialog(this,
-                approve ? "Catatan persetujuan (opsional):" : "Alasan penolakan:",
-                approve ? "Setujui Surat" : "Tolak Surat", JOptionPane.QUESTION_MESSAGE);
+        String note = UiKit.prompt(this, approve ? "Setujui Surat" : "Tolak Surat",
+                approve ? "Catatan persetujuan (opsional):" : "Alasan penolakan:", "");
         if (note == null) {
             return;
         }
@@ -41,6 +43,39 @@ final class LetterDecisionPanel extends DataTablePanel {
         body.put("keputusan", approve ? "setuju" : "tolak");
         body.put("catatan", note.trim());
         long id = ((Number) value).longValue();
-        requestAsync(() -> api.decideLetter(id, body), this::refresh);
+        new SwingWorker<Object, Void>() {
+            @Override
+            protected Object doInBackground() throws Exception {
+                return api.decideLetter(id, body);
+            }
+            @Override
+            protected void done() {
+                try {
+                    Object result = get();
+                    refresh();
+                    if (approve) {
+                        JFileChooser chooser = new JFileChooser();
+                        chooser.setDialogTitle("Simpan Surat PDF");
+                        chooser.setSelectedFile(new File("surat-" + id + ".pdf"));
+                        if (chooser.showSaveDialog(LetterDecisionPanel.this) == JFileChooser.APPROVE_OPTION) {
+                            File file = chooser.getSelectedFile();
+                            if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+                                file = new File(file.getAbsolutePath() + ".pdf");
+                            }
+                            byte[] pdf = api.downloadLetterPdf(id);
+                            Files.write(file.toPath(), pdf);
+                            UiKit.message(LetterDecisionPanel.this, "Surat Disetujui",
+                                    "Nomor surat diterbitkan dan PDF berhasil disimpan.", false);
+                        }
+                    }
+                } catch (ExecutionException ex) {
+                    UiKit.message(LetterDecisionPanel.this, "Gagal", errorText(ex.getCause()), true);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception ex) {
+                    UiKit.message(LetterDecisionPanel.this, "Gagal", ex.getMessage(), true);
+                }
+            }
+        }.execute();
     }
 }

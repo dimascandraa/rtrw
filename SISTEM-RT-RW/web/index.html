@@ -66,6 +66,8 @@
             <input id="register-phone" name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="08xxxxxxxxxx" required>
             <label for="register-password">Kata sandi (minimal 8 karakter)</label>
             <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            <label for="register-family-members">Anggota keluarga (nama dan hubungan)</label>
+            <textarea id="register-family-members" name="familyMembers" rows="4" maxlength="2000" placeholder="Contoh: Siti - Istri&#10;Bima - Anak" required></textarea>
             <button class="button button-primary login-submit" type="submit">Daftar akun</button>
             <p class="registration-note">Akun baru menunggu persetujuan admin, Ketua RW, atau Ketua RT. Gunakan nomor telepon yang terdaftar pada data warga.</p>
             <p class="login-footnote"><button id="show-login" class="text-button" type="button">Sudah punya akun? Masuk</button></p>
@@ -150,5 +152,19 @@
     </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="app-dialog" class="app-dialog">
+      <form method="dialog" id="app-dialog-form">
+        <h2 id="app-dialog-title">Konfirmasi</h2>
+        <p id="app-dialog-message"></p>
+        <label id="app-dialog-input-wrap" for="app-dialog-input" hidden>
+          <span id="app-dialog-input-label">Nilai</span>
+          <input id="app-dialog-input" type="text">
+        </label>
+        <div class="app-dialog-actions">
+          <button id="app-dialog-cancel" class="button button-outline" type="button">Batal</button>
+          <button id="app-dialog-confirm" class="button button-primary" type="button">OK</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

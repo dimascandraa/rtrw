@@ -47,6 +47,7 @@ function createLetterRequest(PDO $connection, array $user): void
         jsonError(422, 'invalid_letter_type', 'Jenis surat tidak tersedia di wilayah Anda.');
     }
 
+    $letterNumber = null;
     $connection->beginTransaction();
     try {
         $insert = $connection->prepare(
@@ -101,6 +102,7 @@ function decideLetterRequest(PDO $connection, array $user, int $letterId): void
         jsonError(422, 'validation_error', 'Keputusan harus setuju atau tolak dan catatan maksimal 500 karakter.');
     }
 
+    $letterNumber = null;
     $connection->beginTransaction();
     try {
         $query = 'SELECT s.id, s.id_organisasi, s.status
@@ -150,6 +152,26 @@ function decideLetterRequest(PDO $connection, array $user, int $letterId): void
             'decision' => $decision,
             'note' => $note === '' ? null : $note,
         ]);
+        if ($decision === 'setuju') {
+            $year = date('Y');
+            $letterNumber = sprintf('RW-%03d/%04d/%s/%04d',
+                (int) ($letter['id_organisasi'] % 1000),
+                (int) $letterId,
+                $year,
+                (int) $letterId
+            );
+            $publish = $connection->prepare(
+                'UPDATE pengajuan_surat
+                 SET nomor_surat = :letter_number,
+                     status = \'diterbitkan\',
+                     diterbitkan_pada = NOW()
+                 WHERE id = :letter_id'
+            );
+            $publish->execute([
+                'letter_number' => $letterNumber,
+                'letter_id' => $letterId,
+            ]);
+        }
         $audit = $connection->prepare(
             'INSERT INTO log_audit (id_organisasi, id_pengguna, aksi, nama_tabel, id_data, alamat_ip, agen_pengguna)
             VALUES (:organization_id, :user_id, :action, \'pengajuan_surat\', :record_id, :ip_address, :user_agent)'
@@ -170,5 +192,105 @@ function decideLetterRequest(PDO $connection, array $user, int $letterId): void
         throw $exception;
     }
 
-    jsonSuccess(['message' => $decision === 'setuju' ? 'Pengajuan surat disetujui.' : 'Pengajuan surat ditolak.']);
+    jsonSuccess([
+        'message' => $decision === 'setuju' ? 'Pengajuan surat disetujui dan diterbitkan.' : 'Pengajuan surat ditolak.',
+        'letterId' => $decision === 'setuju' ? $letterId : null,
+        'letterNumber' => $letterNumber,
+    ]);
+}
+
+function letterPdf(PDO $connection, array $user, int $letterId): void
+{
+    requirePermission($connection, $user, 'pengajuan_surat.read');
+    $scope = 's.id_organisasi = :organization_id';
+    $parameters = ['letter_id' => $letterId];
+    if ($user['organization_id'] !== null) {
+        $parameters['organization_id'] = (int) $user['organization_id'];
+    } else {
+        jsonError(403, 'organization_required', 'Akun belum terhubung ke organisasi.');
+    }
+    $query = 'SELECT s.nomor_surat, s.status, s.diterbitkan_pada, s.keperluan,
+            j.nama AS jenis_surat, w.nama_lengkap AS nama_warga, o.nama AS nama_organisasi,
+            rt.nomor_rt, rw.nomor_rw
+        FROM pengajuan_surat s
+        INNER JOIN jenis_surat j ON j.id = s.id_jenis_surat
+        INNER JOIN warga w ON w.id = s.id_warga
+        INNER JOIN keluarga k ON k.id = w.id_keluarga
+        INNER JOIN rt ON rt.id = k.id_rt
+        INNER JOIN rw ON rw.id = rt.id_rw
+        INNER JOIN organisasi o ON o.id = s.id_organisasi
+        WHERE s.id = :letter_id AND s.status = \'diterbitkan\' AND ' . $scope;
+    if ($user['role_code'] === 'ketua_rt' && $user['rt_id'] !== null) {
+        $query .= ' AND rt.id = :rt_id';
+        $parameters['rt_id'] = (int) $user['rt_id'];
+    } elseif ($user['role_code'] !== 'super_admin' && (int) requirePermission($connection, $user, 'pengajuan_surat.read')['terbatas'] === 1
+        && $user['id_warga'] !== null) {
+        $query .= ' AND s.id_warga = :resident_id';
+        $parameters['resident_id'] = (int) $user['id_warga'];
+    }
+    $statement = $connection->prepare($query);
+    $statement->execute($parameters);
+    $letter = $statement->fetch();
+    if ($letter === false) {
+        jsonError(404, 'letter_pdf_not_found', 'Surat diterbitkan tidak ditemukan atau belum dapat diunduh.');
+    }
+
+    $lines = [
+        'SURAT ' . strtoupper((string) $letter['jenis_surat']),
+        'Nomor: ' . (string) $letter['nomor_surat'],
+        '',
+        'Nama: ' . (string) $letter['nama_warga'],
+        'Wilayah: RT ' . (string) $letter['nomor_rt'] . ' / RW ' . (string) $letter['nomor_rw'],
+        'Organisasi: ' . (string) $letter['nama_organisasi'],
+        '',
+        'Keperluan:',
+        (string) $letter['keperluan'],
+        '',
+        'Surat ini diterbitkan pada ' . (string) $letter['diterbitkan_pada'] . '.',
+    ];
+    $sanitize = static function (string $text): string {
+        $text = preg_replace('/[^\\x20-\\x7E]/', ' ', $text) ?? '';
+        return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $text);
+    };
+    $stream = "BT\n/F1 12 Tf\n50 760 Td\n";
+    $y = 0;
+    foreach ($lines as $index => $line) {
+        if ($index > 0) {
+            $y -= 18;
+            $stream .= "0 -18 Td\n";
+        }
+        $stream .= '(' . $sanitize($line) . ") Tj\n";
+    }
+    $stream .= "ET\n";
+
+    $objects = [
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+        "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        "5 0 obj\n<< /Length " . strlen($stream) . " >>\nstream\n" . $stream . "endstream\nendobj\n",
+    ];
+    $pdf = "%PDF-1.4\n";
+    $offsets = [0];
+    foreach ($objects as $object) {
+        $offsets[] = strlen($pdf);
+        $pdf .= $object;
+    }
+    $xref = strlen($pdf);
+    $pdf .= "xref\n0 " . (count($objects) + 1) . "\n";
+    $pdf .= "0000000000 65535 f \n";
+    foreach ($offsets as $index => $offset) {
+        if ($index === 0) {
+            continue;
+        }
+        $pdf .= sprintf("%010d 00000 n \n", $offset);
+    }
+    $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\n";
+    $pdf .= "startxref\n" . $xref . "\n%%EOF";
+
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: attachment; filename="surat-' . $letterId . '.pdf"');
+    header('Content-Length: ' . strlen($pdf));
+    echo $pdf;
+    exit;
 }

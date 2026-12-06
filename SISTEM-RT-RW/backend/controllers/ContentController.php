@@ -481,6 +481,56 @@ function updateActivityAttendance(PDO $connection, array $user, int $activityId)
     jsonSuccess(['message' => 'Konfirmasi kehadiran berhasil disimpan.']);
 }
 
+function createSurvey(PDO $connection, array $user): void
+{
+    if (!in_array($user['role_code'], ['super_admin', 'admin_rw', 'ketua_rw', 'ketua_rt', 'sekretaris'], true)) {
+        jsonError(403, 'forbidden', 'Peran Anda tidak dapat membuat survei kepuasan warga.');
+    }
+    requirePermission($connection, $user, 'warga.read');
+    $body = jsonRequestBody();
+    $title = operationText($body, 'title', 'Judul survei', 200);
+    $description = operationText($body, 'description', 'Deskripsi survei', 500, false);
+    $startsAt = operationDateTime($body['startsAt'] ?? null, 'Waktu mulai');
+    $endsAt = operationDateTime($body['endsAt'] ?? null, 'Waktu berakhir');
+    if (strtotime($endsAt) < strtotime($startsAt)) {
+        jsonError(422, 'validation_error', 'Waktu berakhir survei tidak boleh sebelum waktu mulai.');
+    }
+    $anonymous = filter_var($body['anonymous'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    $organizationId = operationOrganizationId($user, $body);
+
+    $insert = $connection->prepare(
+        'INSERT INTO survei
+            (id_organisasi, judul, deskripsi, dimulai_pada, berakhir_pada, anonim, dibuat_oleh)
+         VALUES (:organization_id, :title, :description, :starts_at, :ends_at, :anonymous, :created_by)'
+    );
+    $insert->execute([
+        'organization_id' => $organizationId,
+        'title' => $title,
+        'description' => $description,
+        'starts_at' => $startsAt,
+        'ends_at' => $endsAt,
+        'anonymous' => $anonymous ? 1 : 0,
+        'created_by' => (int) $user['id'],
+    ]);
+    $surveyId = (int) $connection->lastInsertId();
+    operationAudit($connection, $user, $organizationId, 'buat_survei', 'survei', $surveyId);
+    jsonSuccess(['id' => $surveyId, 'message' => 'Survei kepuasan warga berhasil dibuat.'], 201);
+}
+
+function operationDateTime($value, string $label): string
+{
+    if (!is_string($value) || trim($value) === '') {
+        jsonError(422, 'validation_error', $label . ' wajib diisi.');
+    }
+    $value = trim($value);
+    $date = DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $value);
+    $errors = DateTimeImmutable::getLastErrors();
+    if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+        jsonError(422, 'validation_error', $label . ' harus memakai format YYYY-MM-DDTHH:MM.');
+    }
+    return $date->format('Y-m-d H:i:s');
+}
+
 function submitSurveyResponse(PDO $connection, array $user, int $surveyId): void
 {
     requirePermission($connection, $user, 'warga.read');

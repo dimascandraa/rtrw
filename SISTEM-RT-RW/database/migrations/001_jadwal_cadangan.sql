@@ -2,6 +2,9 @@
 -- Jalankan sekali pada database yang sudah memakai schema.sql sebelumnya.
 USE sistem_rt_rw;
 
+ALTER TABLE pengguna
+  ADD COLUMN IF NOT EXISTS anggota_keluarga_json LONGTEXT NULL COMMENT 'Daftar anggota keluarga saat pendaftaran';
+
 CREATE TABLE jadwal_cadangan (
   id                       TINYINT UNSIGNED NOT NULL DEFAULT 1,
   aktif                    TINYINT(1) NOT NULL DEFAULT 0,

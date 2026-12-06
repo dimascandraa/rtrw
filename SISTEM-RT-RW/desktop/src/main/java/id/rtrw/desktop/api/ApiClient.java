@@ -170,6 +170,13 @@ public final class ApiClient {
         return post("/api/v1/letters/" + positiveId(id) + "/decision", body);
     }
 
+    public byte[] downloadLetterPdf(long id) throws ApiException, IOException, InterruptedException {
+        HttpResponse<byte[]> response = sendBytes("GET",
+                "/api/v1/letters/" + positiveId(id) + "/pdf",
+                null);
+        return response.body();
+    }
+
     public Object updateProfile(Map<String, Object> body) throws ApiException {
         Object response = send("PATCH", "/api/v1/auth/profile", body);
         Map<String, Object> found = ApiData.findMap(response, "user", "pengguna", "profile");
@@ -323,6 +330,28 @@ public final class ApiClient {
 
     public Object delete(String path) throws ApiException {
         return send("DELETE", path, null);
+    }
+
+    private HttpResponse<byte[]> sendBytes(String method, String path, Object body) throws ApiException, IOException, InterruptedException {
+        HttpRequest.Builder builder;
+        try {
+            builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                    .timeout(Duration.ofSeconds(config.timeoutSeconds()))
+                    .header("Accept", "application/pdf");
+        } catch (IllegalArgumentException e) {
+            throw new ApiException("Alamat server tidak valid: " + baseUrl, 0, e);
+        }
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        builder.method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
+        HttpResponse<byte[]> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new ApiException("Unduhan surat gagal (HTTP " + response.statusCode() + ").", response.statusCode());
+        }
+        return response;
     }
 
     private Object send(String method, String path, Object body) throws ApiException {

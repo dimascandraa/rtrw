@@ -1,0 +1,21 @@
+{
+  "name": "sistem-rtrw-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplikasi Android Sistem RT/RW berbasis Ionic Capacitor dengan UI dari aplikasi web.",
+  "scripts": {
+    "android:sync": "cap sync android",
+    "android:open": "cap open android",
+    "android:run": "cap run android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
+  }
+}

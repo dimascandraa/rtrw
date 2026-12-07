@@ -5,14 +5,14 @@ Platform Sistem Informasi RT/RW dengan tiga aplikasi: Web, Mobile, dan Desktop, 
 ## 1. Arsitektur Proyek
 
 ```text
-Web (HTML, CSS, JavaScript) ─┐
-Mobile (Android Java) ───────┼── Backend REST API (PHP Native) ── MySQL
-Desktop (Java Swing) ────────┘
+Web (HTML, CSS, JavaScript) ─────┐
+Mobile (Ionic + Capacitor) ──────┼── Backend REST API (PHP Native) ── MySQL
+Desktop (Java Swing) ────────────┘
 ```
 
 - Backend: PHP Native
 - Web: HTML, CSS, JavaScript
-- Mobile: Android Native Java
+- Mobile: Ionic + Capacitor (Android)
 - Desktop: Java Swing
 - Database: MySQL
 - Komunikasi: REST API dengan JSON
@@ -38,6 +38,10 @@ SISTEM-RT-RW/
 │   └── laporan/
 └── README.md
 ```
+
+Aplikasi mobile membungkus UI responsif dari folder `web` menggunakan
+Capacitor. Panduan instalasi dan sinkronisasi Android tersedia di
+[`SISTEM-RT-RW/mobile/README.md`](./SISTEM-RT-RW/mobile/README.md).
 
 ## 3. Anggota Tim
 

@@ -10,6 +10,40 @@ Desktop (Electron + Web) ─┘
 
 > Bagian di bawah ini merupakan panduan implementasi Java Swing lama dan dipertahankan sebagai referensi. Untuk versi desktop saat ini, gunakan panduan Electron.
 
+## Menjalankan Electron di Windows (PowerShell)
+
+Persyaratan:
+
+- Node.js 22 atau lebih baru.
+- Backend PHP dan database sudah dikonfigurasi dan dapat dijalankan. Lihat [`../backend/README.md`](../backend/README.md).
+
+1. Buka terminal PowerShell pertama dari folder `SISTEM-RT-RW`, lalu jalankan backend:
+
+   ```powershell
+   Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW'
+   php -S 127.0.0.1:8000 -t web backend\public\router.php
+   ```
+
+   Biarkan terminal ini tetap terbuka.
+
+2. Buka terminal PowerShell kedua, lalu jalankan Electron:
+
+   ```powershell
+   Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW\desktop\electron'
+   npm.cmd install
+   npm.cmd start
+   ```
+
+   `npm.cmd install` cukup dijalankan saat pertama kali atau setelah dependensi berubah. Aplikasi secara default membuka `http://127.0.0.1:8000/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas; tidak perlu mengubah Execution Policy.
+
+Untuk memakai URL web lain:
+
+```powershell
+npm.cmd start -- --url=https://alamat-web-anda/
+```
+
+Panduan membuat installer dan opsi konfigurasi URL lainnya tersedia di [`electron/README.md`](electron/README.md).
+
 ## Dokumentasi Java Swing lama
 
 Dokumen keputusan RT-026: [`docs/RT-026-kebutuhan-desktop.md`](docs/RT-026-kebutuhan-desktop.md)

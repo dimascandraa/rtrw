@@ -7,17 +7,18 @@ Platform Sistem Informasi RT/RW dengan tiga aplikasi: Web, Mobile, dan Desktop, 
 ```text
 Web (HTML, CSS, JavaScript) ─┐
 Mobile (Android Java) ───────┼── Backend REST API (PHP Native) ── MySQL
-Desktop (Java Swing) ────────┘
+Desktop (Electron + Web) ────┘
 ```
 
 - Backend: PHP Native
 - Web: HTML, CSS, JavaScript
 - Mobile: Android Native Java
-- Desktop: Java Swing
+- Desktop: Electron (memuat aplikasi Web)
 - Database: MySQL
 - Komunikasi: REST API dengan JSON
 
 **Ketentuan:** Tidak menggunakan framework. Library diperbolehkan sesuai persetujuan tim dan dosen.
+Desktop saat ini menggunakan Electron; implementasi Java Swing lama tetap tersedia sebagai referensi.
 
 ## 2. Struktur Repository
 
@@ -65,7 +66,8 @@ Persyaratan:
 
 - PHP 8.0 atau lebih baru dengan ekstensi `pdo_mysql`.
 - MySQL atau MariaDB.
-- Java 17 atau lebih baru untuk Desktop.
+- Node.js 22 atau lebih baru untuk Desktop Electron.
+- JDK 11 atau lebih baru hanya jika menjalankan Desktop Java Swing lama.
 - Android Studio untuk Mobile.
 
 1. Buat database dan pengguna MySQL.
@@ -97,12 +99,31 @@ Buka <http://127.0.0.1:8000/>. Jangan membuka `web\index.html` langsung melalui 
 
 Berhenti menjalankan server dengan menekan `Ctrl+C` pada terminal.
 
-### Menjalankan Desktop
+### Menjalankan Desktop Electron
+
+Pastikan database dan konfigurasi backend sudah siap. Buka terminal PowerShell pertama dari folder `SISTEM-RT-RW`, lalu jalankan backend:
+
+```powershell
+Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW'
+php -S 127.0.0.1:8000 -t web backend\public\router.php
+```
+
+Biarkan terminal backend tetap terbuka. Di terminal PowerShell kedua, jalankan Electron:
+
+```powershell
+Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW\desktop\electron'
+npm.cmd install
+npm.cmd start
+```
+
+Aplikasi secara default membuka `http://127.0.0.1:8000/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas. Panduan lengkap dan opsi URL tersedia di [`desktop/README.md`](SISTEM-RT-RW/desktop/README.md) dan [`desktop/electron/README.md`](SISTEM-RT-RW/desktop/electron/README.md).
+
+### Menjalankan Desktop Java Swing lama (opsional)
 
 Pastikan backend sudah berjalan di `http://127.0.0.1:8000`. Source Java dan skrip build tersedia di folder `desktop`:
 
 ```powershell
-cd desktop
+Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW\desktop'
 .\build.bat
 java -jar out\rtrw-desktop.jar
 ```

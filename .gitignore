@@ -3,4 +3,6 @@
 !/backend/storage/.gitkeep
 !/backend/storage/.htaccess
 /desktop/out/
+/desktop/electron/node_modules/
+/desktop/electron/dist/
 *.log

@@ -99,6 +99,22 @@ Buka <http://127.0.0.1:8000/>. Jangan membuka `web\index.html` langsung melalui 
 
 Berhenti menjalankan server dengan menekan `Ctrl+C` pada terminal.
 
+### Akses Web dari jaringan lokal
+
+Agar perangkat lain di jaringan Wi-Fi/LAN yang sama dapat membuka Web, jalankan server pada komputer host dari folder `SISTEM-RT-RW` dengan bind ke semua antarmuka jaringan:
+
+```powershell
+php -S 0.0.0.0:8000 -t web backend\public\router.php
+```
+
+Cari alamat IPv4 komputer host dengan perintah `ipconfig` dan gunakan alamat adapter jaringan yang aktif (bukan `127.0.0.1`). Dari perangkat lain yang terhubung ke jaringan yang sama, buka:
+
+```text
+http://ALAMAT-IP-HOST:8000/
+```
+
+Contoh: `http://192.168.1.25:8000/`. Jika tidak dapat terhubung, izinkan koneksi masuk untuk PHP pada port TCP 8000 di Windows Firewall, khusus jaringan **Private**; jangan mematikan firewall. Pastikan PHP, MySQL, dan komputer host tetap berjalan. Server PHP bawaan ini ditujukan untuk pengembangan di jaringan tepercaya saja: jangan teruskan port ke internet atau gunakan untuk produksi. HTTP juga tidak mengenkripsi kata sandi maupun data.
+
 ### Menjalankan Desktop Electron
 
 Pastikan database dan konfigurasi backend sudah siap. Buka terminal PowerShell pertama dari folder `SISTEM-RT-RW`, lalu jalankan backend:

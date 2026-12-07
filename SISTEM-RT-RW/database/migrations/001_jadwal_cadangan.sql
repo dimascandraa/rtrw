@@ -2,10 +2,23 @@
 -- Jalankan sekali pada database yang sudah memakai schema.sql sebelumnya.
 USE sistem_rt_rw;
 
-ALTER TABLE pengguna
-  ADD COLUMN IF NOT EXISTS anggota_keluarga_json LONGTEXT NULL COMMENT 'Daftar anggota keluarga saat pendaftaran';
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'pengguna'
+    AND COLUMN_NAME = 'anggota_keluarga_json'
+);
+SET @migration_sql = IF(
+  @column_exists = 0,
+  'ALTER TABLE pengguna ADD COLUMN anggota_keluarga_json LONGTEXT NULL COMMENT ''Daftar anggota keluarga saat pendaftaran''',
+  'SELECT 1'
+);
+PREPARE migration_statement FROM @migration_sql;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
 
-CREATE TABLE jadwal_cadangan (
+CREATE TABLE IF NOT EXISTS jadwal_cadangan (
   id                       TINYINT UNSIGNED NOT NULL DEFAULT 1,
   aktif                    TINYINT(1) NOT NULL DEFAULT 0,
   frekuensi                ENUM('harian','mingguan') NOT NULL DEFAULT 'harian',

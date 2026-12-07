@@ -4,7 +4,7 @@ Backend ini memakai PHP native dan PDO MySQL tanpa framework. Database hanya dia
 
 ## Menjalankan lokal
 
-Persyaratan: PHP 7.4+ dengan ekstensi `pdo_mysql` dan `openssl`, serta MySQL/MariaDB.
+Persyaratan: PHP 7.4+ dengan ekstensi `pdo_mysql` dan `openssl`, Composer untuk dependensi SMTP, serta MySQL/MariaDB. WhatsApp Cloud API juga memerlukan ekstensi PHP `curl`.
 
 1. Salin `backend/.env.example` menjadi `backend/.env`, lalu sesuaikan kredensial MySQL.
 2. Buat kunci enkripsi backup baru, lalu isi `BACKUP_ENCRYPTION_KEY` di `backend/.env`. Kunci harus berupa 64 karakter heksadesimal; simpan salinan kunci secara aman dan terpisah dari server.
@@ -13,7 +13,7 @@ Persyaratan: PHP 7.4+ dengan ekstensi `pdo_mysql` dan `openssl`, serta MySQL/Mar
    php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
    ```
 
-3. Buat database dengan mengimpor `database/migrations/schema.sql`, lalu `database/migrations/seed.sql` melalui phpMyAdmin atau MySQL. Untuk database lama, jalankan `database/migrations/001_jadwal_cadangan.sql` satu kali.
+3. Buat database dengan mengimpor `database/migrations/schema.sql`, lalu `database/migrations/seed.sql` melalui phpMyAdmin atau MySQL. Untuk database lama, jalankan migrasi `001_jadwal_cadangan.sql` dan `002_password_reset.sql` satu kali.
 4. Dari folder `SISTEM-RT-RW`, jalankan:
 
    ```powershell
@@ -23,6 +23,16 @@ Persyaratan: PHP 7.4+ dengan ekstensi `pdo_mysql` dan `openssl`, serta MySQL/Mar
 4. Buka `http://127.0.0.1:8000/`. Jangan membuka `web/index.html` langsung dengan `file://`, karena browser tidak dapat mengirim cookie sesi ke API.
 
 Untuk XAMPP, letakkan repository di dalam `htdocs`, aktifkan `mod_rewrite`, dan izinkan `.htaccess`. Halaman web menggunakan alamat API relatif sehingga frontend dan backend tetap satu origin.
+
+### Pengiriman tautan lupa kata sandi
+
+Fitur pemulihan mengirim tautan ke salah satu kanal yang dipilih pengguna. Untuk keamanan, gunakan situs publik HTTPS dan isi `APP_PUBLIC_URL` di `backend/.env` dengan URL situs tersebut. Jangan gunakan `localhost` atau alamat HTTP untuk tautan reset yang dikirim ke pengguna.
+
+Untuk email, isi `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_FROM_ADDRESS`, `SMTP_USERNAME`, dan `SMTP_PASSWORD` dengan konfigurasi provider SMTP. Nama pengirim dapat diubah melalui `SMTP_FROM_NAME`. Setelah dependensi tersedia, jalankan `composer install` dari folder `backend`.
+
+Untuk WhatsApp, siapkan WhatsApp Cloud API Meta, lalu isi `WHATSAPP_GRAPH_API_VERSION`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, dan `WHATSAPP_TEMPLATE_NAME`. Template pesan harus disetujui Meta sebagai template utility dengan satu placeholder body (`{{1}}`) untuk tautan reset, misalnya: `Permintaan ganti kata sandi: {{1}}. Tautan berlaku 30 menit.` `WHATSAPP_TEMPLATE_LANGUAGE` harus cocok dengan bahasa template; `WHATSAPP_DEFAULT_COUNTRY_CODE` (bawaan `62`) dipakai untuk nomor lokal berawalan `0`. Simpan kredensial hanya di `backend/.env`, jangan commit atau kirim melalui chat.
+
+Tautan reset berlaku 30 menit dan hanya dapat digunakan sekali. Permintaan dibatasi maksimal lima kali per akun per jam. Setelah kata sandi berhasil diganti, seluruh sesi login akun tersebut dicabut. Jika provider gagal mengirim, API menampilkan kegagalan dan token yang tidak terkirim dibatalkan.
 
 Akun demo setelah mengimpor seed:
 
@@ -46,18 +56,23 @@ Semua respons JSON menggunakan format `{ "data": ... }` atau `{ "error": { "code
 | `POST` | `/api/v1/auth/logout` | Mencabut sesi aktif |
 | `PATCH` | `/api/v1/auth/profile` | Mengubah nama dan kontak akun sendiri |
 | `POST` | `/api/v1/auth/password` | Mengganti kata sandi dengan verifikasi kata sandi saat ini |
+| `POST` | `/api/v1/auth/password-reset/request` | Meminta tautan reset kata sandi melalui email atau WhatsApp |
+| `POST` | `/api/v1/auth/password-reset/complete` | Mengganti kata sandi dengan token reset satu kali |
 | `GET` | `/api/v1/registrations/pending` | Daftar registrasi yang dapat ditinjau admin/Ketua RW/Ketua RT |
 | `POST` | `/api/v1/registrations/{id}/approve` | Menyetujui akun sebagai Warga dan menghubungkannya ke data warga |
 | `POST` | `/api/v1/registrations/{id}/reject` | Menolak dan menonaktifkan pendaftaran sesuai wilayah |
 | `PATCH` | `/api/v1/users/{id}/assignment` | Mengubah peran dan penugasan wilayah sesuai izin |
 | `POST` | `/api/v1/sessions/{id}/revoke` | Mencabut sesi perangkat lain milik pengguna aktif |
 | `POST` | `/api/v1/letters` | Mengirim pengajuan surat milik warga yang sedang masuk |
-| `POST` | `/api/v1/letters/{id}/decision` | Menyetujui atau menolak pengajuan sesuai wilayah |
+| `POST` | `/api/v1/letters/{id}/decision` | Persetujuan RT lalu RW; RW menerbitkan surat |
 | `POST` | `/api/v1/families` | Membuat data keluarga |
 | `PATCH` | `/api/v1/families/{id}` | Mengubah data keluarga |
 | `DELETE` | `/api/v1/families/{id}` | Mengarsipkan keluarga yang belum memiliki warga/tagihan |
+| `POST` | `/api/v1/regions/rw` | Menambah RW (Super Admin/Admin RW) |
+| `POST` | `/api/v1/regions/rt` | Menambah RT di dalam RW (Super Admin/Admin RW) |
 | `POST` | `/api/v1/residents` | Menambahkan warga ke keluarga |
-| `POST` | `/api/v1/mutations` | Mencatat mutasi warga sesuai wilayah |
+| `POST` | `/api/v1/mutations` | Mengajukan mutasi warga sesuai wilayah |
+| `POST` | `/api/v1/mutations/{id}/decision` | Persetujuan RT lalu RW untuk mutasi |
 | `PATCH` | `/api/v1/residents/{id}` | Mengubah profil warga tanpa mengubah NIK |
 | `DELETE` | `/api/v1/residents/{id}` | Menonaktifkan dan mengarsipkan warga |
 | `POST` | `/api/v1/invoices` | Membuat tagihan beserta rincian kategori |
@@ -84,7 +99,7 @@ Semua respons JSON menggunakan format `{ "data": ... }` atau `{ "error": { "code
 | `POST` | `/api/v1/activities/{id}/attendance` | Menyimpan konfirmasi kehadiran warga untuk kegiatan |
 | `POST` | `/api/v1/surveys/{id}/responses` | Menyimpan atau memperbarui jawaban survei warga |
 | `POST` | `/api/v1/complaints` | Mengirim pengaduan milik warga yang terhubung ke akun |
-| `POST` | `/api/v1/complaints/{id}/decision` | Memperbarui status dan tanggapan pengaduan sesuai wilayah |
+| `POST` | `/api/v1/complaints/{id}/decision` | Persetujuan RT lalu RW atau tindak lanjut pengaduan |
 | `GET` | `/api/v1/dashboard/summary` | Statistik warga, keluarga, tagihan, dan kas |
 | `GET` | `/api/v1/reports/cash-flow` | Rekap arus kas enam bulan; tidak menampilkan agregat ke akses terbatas |
 | `GET` | `/api/v1/announcements?limit=5` | Pengumuman yang terlihat di wilayah pengguna |
@@ -118,6 +133,10 @@ Endpoint data memeriksa izin pada `peran_izin_akses`/`izin_akses`, membatasi que
 Registrasi harus menggunakan nomor telepon yang sama dengan data warga aktif. Pendaftar tidak dapat masuk atau memilih peran sebelum admin, Ketua RW, atau Ketua RT menyetujuinya. Persetujuan hanya mengaktifkan peran Warga dan menghubungkan akun berdasarkan telepon; perubahan peran tidak dapat dilakukan sendiri dari profil. Kata sandi memakai hash `password_hash()`, dan perubahan kata sandi mencabut sesi lain milik pengguna.
 
 Pengurus yang berwenang dapat menolak pendaftaran sesuai wilayah; akun yang ditolak dinonaktifkan. Penetapan peran memeriksa izin dan wilayah, melarang Admin RW menetapkan peran Super Admin/Admin RW, dan membatasi Super Admin hanya kepada Super Admin. Pengguna hanya dapat mencabut sesi perangkat lain miliknya sendiri; sesi yang sedang digunakan tidak dapat dicabut dari endpoint tersebut.
+
+Pengajuan surat, mutasi, dan pengaduan memiliki dua tahap persetujuan: Ketua RT terlebih dahulu, lalu Admin RW/Ketua RW. Penolakan pada salah satu tahap menutup pengajuan. Surat diterbitkan hanya setelah persetujuan RW; perubahan status warga akibat mutasi juga diterapkan setelah persetujuan RW; pengaduan yang disetujui RW masuk ke status `diproses`.
+
+Database yang sudah ada perlu menjalankan `database/migrations/003_approval_regions_and_family_address.sql` satu kali untuk menambahkan status/tahap persetujuan, izin peran, dan komponen alamat keluarga. Keluarga baru menerima `rtId`, `familyNumber`, `address` (nama jalan/gang), `houseNumber`, `kelurahan`, `kecamatan`, `city`, `postalCode`, dan `housingType`. Data alamat lama tetap tersimpan; field alamat baru yang belum terisi akan kosong.
 
 Ekspor laporan PDF/Excel membaca resource kas, tagihan, dan pembayaran melalui API dengan batas izin dan wilayah. API operasi tulis memvalidasi organisasi/wilayah, izin, status transaksi, dan menulis audit log. NIK dan nomor KK tidak dikembalikan pada resource umum; hindari menaruh data tersebut pada log.
 

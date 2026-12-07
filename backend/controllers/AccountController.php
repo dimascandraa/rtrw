@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/middleware/auth.php';
 require_once dirname(__DIR__) . '/helpers/response.php';
+require_once dirname(__DIR__) . '/services/PasswordResetDelivery.php';
 
 function registerAccount(PDO $connection): void
 {
@@ -20,11 +21,11 @@ function registerAccount(PDO $connection): void
     $name = trim($nameInput);
     $email = strtolower(trim($emailInput));
     $phone = trim($phoneInput);
-    if (!is_string($familyMembersInput) || trim($familyMembersInput) === ''
-        || strlen(trim($familyMembersInput)) > 2000) {
-        jsonError(422, 'validation_error', 'Daftar anggota keluarga wajib diisi dan maksimal 2000 karakter.');
+    if (!is_string($familyMembersInput) || strlen(trim($familyMembersInput)) > 2000) {
+        jsonError(422, 'validation_error', 'Daftar anggota keluarga maksimal 2000 karakter.');
     }
-    $familyMembersJson = json_encode(trim($familyMembersInput), JSON_UNESCAPED_UNICODE);
+    $familyMembers = trim($familyMembersInput);
+    $familyMembersJson = $familyMembers === '' ? null : json_encode($familyMembers, JSON_UNESCAPED_UNICODE);
     if ($name === '' || strlen($name) > 150
         || $phone === ''
         || ($email !== '' && (strlen($email) > 150 || filter_var($email, FILTER_VALIDATE_EMAIL) === false))
@@ -215,6 +216,178 @@ function changeAccountPassword(PDO $connection): void
     }
 
     jsonSuccess(['message' => 'Kata sandi berhasil diperbarui.']);
+}
+
+function requestPasswordReset(PDO $connection): void
+{
+    $body = jsonRequestBody();
+    $identityInput = $body['identity'] ?? null;
+    $channel = $body['channel'] ?? '';
+    if (!is_string($identityInput) || !is_string($channel)
+        || !in_array($channel, ['email', 'whatsapp'], true)) {
+        jsonError(422, 'validation_error', 'Masukkan email atau nomor WhatsApp yang valid dan pilih kanal pengiriman.');
+    }
+    $identity = trim($identityInput);
+    if ($identity === '' || strlen($identity) > 150) {
+        jsonError(422, 'validation_error', 'Masukkan email atau nomor WhatsApp yang valid dan pilih kanal pengiriman.');
+    }
+    if ($channel === 'email' && filter_var($identity, FILTER_VALIDATE_EMAIL) === false) {
+        jsonError(422, 'validation_error', 'Alamat email tidak valid.');
+    }
+    if ($channel === 'email') {
+        $identity = strtolower($identity);
+    }
+
+    $deliveryConfiguration = passwordResetConfiguration($channel);
+    $connection->beginTransaction();
+    try {
+        $accountQuery = $channel === 'email'
+            ? $connection->prepare(
+                'SELECT id, email AS destination FROM pengguna
+                WHERE email = :identity AND status = \'aktif\' AND dihapus_pada IS NULL
+                LIMIT 1 FOR UPDATE'
+            )
+            : $connection->prepare(
+                'SELECT id, telepon AS destination FROM pengguna
+                WHERE telepon = :identity AND status = \'aktif\' AND dihapus_pada IS NULL
+                LIMIT 1 FOR UPDATE'
+            );
+        $accountQuery->execute(['identity' => $identity]);
+        $account = $accountQuery->fetch();
+        if ($account === false) {
+            $connection->rollBack();
+            jsonSuccess([
+                'message' => 'Jika kontak cocok dengan akun aktif, tautan penggantian kata sandi akan dikirim.',
+            ], 202);
+        }
+
+        $rateLimit = $connection->prepare(
+            'SELECT COUNT(*) FROM kode_verifikasi
+            WHERE id_pengguna = :user_id AND tujuan = \'reset_sandi\'
+              AND dibuat_pada >= DATE_SUB(NOW(), INTERVAL 1 HOUR)'
+        );
+        $rateLimit->execute(['user_id' => $account['id']]);
+        if ((int) $rateLimit->fetchColumn() >= 5) {
+            $connection->rollBack();
+            jsonSuccess([
+                'message' => 'Jika kontak cocok dengan akun aktif, tautan penggantian kata sandi akan dikirim.',
+            ], 202);
+        }
+
+        $token = bin2hex(random_bytes(32));
+        $databaseChannel = $channel === 'email' ? 'email' : 'telepon';
+        $invalidatePrevious = $connection->prepare(
+            'UPDATE kode_verifikasi SET digunakan_pada = NOW()
+            WHERE id_pengguna = :user_id AND tujuan = \'reset_sandi\' AND digunakan_pada IS NULL'
+        );
+        $invalidatePrevious->execute(['user_id' => $account['id']]);
+
+        $insertToken = $connection->prepare(
+            'INSERT INTO kode_verifikasi
+                (id_pengguna, tujuan, kanal, hash_kode, kedaluwarsa_pada)
+            VALUES (:user_id, \'reset_sandi\', :channel, :token_hash, DATE_ADD(NOW(), INTERVAL 30 MINUTE))'
+        );
+        $insertToken->execute([
+            'user_id' => $account['id'],
+            'channel' => $databaseChannel,
+            'token_hash' => hash('sha256', $token),
+        ]);
+        $verificationId = (int) $connection->lastInsertId();
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    $resetUrl = rtrim($deliveryConfiguration['public_url'], '/')
+        . '/#reset-password=' . rawurlencode($token);
+    try {
+        sendPasswordResetLink($channel, (string) $account['destination'], $resetUrl);
+    } catch (Throwable $exception) {
+        $invalidateToken = $connection->prepare(
+            'UPDATE kode_verifikasi SET digunakan_pada = NOW() WHERE id = :verification_id'
+        );
+        $invalidateToken->execute(['verification_id' => $verificationId]);
+        $deliveryError = str_replace(
+            [(string) $account['destination'], $resetUrl],
+            '[redacted]',
+            $exception->getMessage()
+        );
+        error_log('Password reset delivery failed: ' . $deliveryError);
+        jsonError(503, 'password_reset_delivery_failed', 'Tautan gagal dikirim. Periksa konfigurasi layanan pengiriman atau coba lagi nanti.');
+    }
+
+    jsonSuccess([
+        'message' => 'Jika kontak cocok dengan akun aktif, tautan penggantian kata sandi akan dikirim.',
+    ], 202);
+}
+
+function completePasswordReset(PDO $connection): void
+{
+    $body = jsonRequestBody();
+    $token = $body['token'] ?? '';
+    $newPassword = $body['newPassword'] ?? '';
+    if (!is_string($token) || !preg_match('/\A[a-f0-9]{64}\z/', $token)
+        || !is_string($newPassword) || strlen($newPassword) < 8 || strlen($newPassword) > 255) {
+        jsonError(422, 'validation_error', 'Tautan tidak valid atau kata sandi baru harus minimal 8 karakter.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $tokenQuery = $connection->prepare(
+            'SELECT v.id, v.id_pengguna
+            FROM kode_verifikasi v
+            INNER JOIN pengguna u ON u.id = v.id_pengguna
+            WHERE v.hash_kode = :token_hash AND v.tujuan = \'reset_sandi\'
+              AND v.digunakan_pada IS NULL AND v.kedaluwarsa_pada > NOW()
+              AND u.status = \'aktif\' AND u.dihapus_pada IS NULL
+            LIMIT 1 FOR UPDATE'
+        );
+        $tokenQuery->execute(['token_hash' => hash('sha256', $token)]);
+        $verification = $tokenQuery->fetch();
+        if ($verification === false) {
+            $connection->rollBack();
+            jsonError(422, 'invalid_reset_token', 'Tautan penggantian kata sandi tidak valid atau sudah kedaluwarsa. Minta tautan baru.');
+        }
+
+        $updatePassword = $connection->prepare(
+            'UPDATE pengguna SET hash_kata_sandi = :password_hash WHERE id = :user_id'
+        );
+        $updatePassword->execute([
+            'password_hash' => password_hash($newPassword, PASSWORD_DEFAULT),
+            'user_id' => $verification['id_pengguna'],
+        ]);
+        $invalidateTokens = $connection->prepare(
+            'UPDATE kode_verifikasi SET digunakan_pada = NOW()
+            WHERE id_pengguna = :user_id AND tujuan = \'reset_sandi\' AND digunakan_pada IS NULL'
+        );
+        $invalidateTokens->execute(['user_id' => $verification['id_pengguna']]);
+        $revokeSessions = $connection->prepare(
+            'UPDATE sesi_pengguna SET dicabut_pada = NOW()
+            WHERE id_pengguna = :user_id AND dicabut_pada IS NULL'
+        );
+        $revokeSessions->execute(['user_id' => $verification['id_pengguna']]);
+        $audit = $connection->prepare(
+            'INSERT INTO log_audit (id_pengguna, aksi, nama_tabel, id_data, alamat_ip, agen_pengguna)
+            VALUES (:user_id, \'reset_kata_sandi\', \'pengguna\', :record_id, :ip_address, :user_agent)'
+        );
+        $audit->execute([
+            'user_id' => $verification['id_pengguna'],
+            'record_id' => $verification['id_pengguna'],
+            'ip_address' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+            'user_agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+        ]);
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['message' => 'Kata sandi berhasil diganti. Silakan masuk kembali.']);
 }
 
 function revokeSession(PDO $connection, array $user, int $sessionId): void

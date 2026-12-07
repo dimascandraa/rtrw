@@ -8,7 +8,7 @@ Semua aplikasi (web, mobile, dan desktop) menggunakan backend yang sama. Backend
 - Format request dan response: JSON UTF-8
 - Sukses: `{ "data": ... }`
 - Gagal: `{ "error": { "code": "...", "message": "..." } }`
-- Endpoint memerlukan sesi aktif kecuali `GET /health`, `POST /auth/login`, dan `POST /auth/register`.
+- Endpoint memerlukan sesi aktif kecuali `GET /health`, `POST /auth/login`, `POST /auth/register`, dan endpoint reset kata sandi.
 - Resource list memakai `limit` (default 50, maksimum 100), `offset` (default 0), dan `search` (maksimum 100 karakter).
 - Respons list: `{ "data": { "items": [...], "pagination": { "limit": 50, "offset": 0, "hasMore": true } } }`
 
@@ -44,6 +44,8 @@ Respons login dan `GET /auth/me` menyertakan `user.residentId` (jika akun tertau
 | `GET` | `/health` | Status database |
 | `POST` | `/auth/login` | Membuat sesi |
 | `POST` | `/auth/register` | Mendaftar akun dalam status menunggu verifikasi |
+| `POST` | `/auth/password-reset/request` | Meminta tautan reset ke email atau WhatsApp pada akun aktif |
+| `POST` | `/auth/password-reset/complete` | Mengganti kata sandi dengan token reset satu kali |
 | `GET` | `/auth/me` | Pengguna, wilayah, dan izin sesi |
 | `POST` | `/auth/logout` | Mencabut sesi aktif |
 | `PATCH` | `/auth/profile` | Mengubah profil sendiri |
@@ -54,12 +56,15 @@ Respons login dan `GET /auth/me` menyertakan `user.residentId` (jika akun tertau
 | `PATCH` | `/users/{id}/assignment` | Mengubah peran dan penugasan organisasi/wilayah dengan izin `pengguna.update` |
 | `POST` | `/sessions/{id}/revoke` | Mencabut sesi perangkat milik akun aktif, kecuali sesi saat ini |
 | `POST` | `/letters` | Mengirim pengajuan surat warga |
-| `POST` | `/letters/{id}/decision` | Menyetujui atau menolak surat sesuai wilayah |
+| `POST` | `/letters/{id}/decision` | Persetujuan RT lalu RW; RW menerbitkan surat |
 | `POST` | `/families` | Membuat data keluarga |
-| `PATCH` | `/families/{id}` | Mengubah alamat dan jenis hunian keluarga |
+| `PATCH` | `/families/{id}` | Mengubah alamat terstruktur dan wilayah keluarga |
 | `DELETE` | `/families/{id}` | Menghapus keluarga yang belum memiliki warga/tagihan |
+| `POST` | `/regions/rw` | Menambah RW (Super Admin/Admin RW) |
+| `POST` | `/regions/rt` | Menambah RT di dalam RW (Super Admin/Admin RW) |
 | `POST` | `/residents` | Menambahkan warga ke keluarga dalam wilayah |
-| `POST` | `/mutations` | Mencatat mutasi warga dan memperbarui status pindah/meninggal |
+| `POST` | `/mutations` | Mengajukan mutasi warga untuk persetujuan |
+| `POST` | `/mutations/{id}/decision` | Persetujuan RT lalu RW untuk mutasi |
 | `PATCH` | `/residents/{id}` | Mengubah profil warga tanpa mengubah NIK |
 | `DELETE` | `/residents/{id}` | Menonaktifkan dan mengarsipkan warga |
 | `POST` | `/invoices` | Membuat tagihan dan rincian kategori |
@@ -124,6 +129,19 @@ Respons login dan `GET /auth/me` menyertakan `user.residentId` (jika akun tertau
 | `GET` | `/backups/{id}/download` | Mengunduh file backup terenkripsi (Super Admin) |
 | `POST` | `/backups/{id}/restore` | Memulihkan database dari backup (Super Admin) |
 
+### Pemulihan kata sandi
+
+Permintaan reset memakai `POST /auth/password-reset/request` dengan `identity` berisi email atau nomor telepon terdaftar, serta `channel` bernilai `email` atau `whatsapp`. Respons sukses selalu generik untuk mencegah enumerasi akun. Tautan berlaku 30 menit, hanya dapat digunakan sekali, dan dibatalkan bila diminta tautan baru.
+
+```json
+{
+  "identity": "warga@example.id",
+  "channel": "email"
+}
+```
+
+Setelah pengguna membuka tautan dan memilih kata sandi baru, web mengirim `POST /auth/password-reset/complete` dengan `token` dari tautan dan `newPassword`. Kata sandi minimal 8 karakter. Keberhasilan mengganti kata sandi mencabut semua sesi akun. Pengiriman perlu dikonfigurasi melalui SMTP atau WhatsApp Cloud API di `backend/.env`; lihat [`backend/README.md`](../../backend/README.md#pengiriman-tautan-lupa-kata-sandi).
+
 Contoh pencarian dan pagination:
 
 ```http
@@ -133,11 +151,11 @@ Authorization: Bearer <accessToken>
 
 Pendaftaran menerima `name`, `email` (opsional jika telepon tersedia), `phone`, dan `password` minimal 8 karakter. Akun disimpan dalam status menunggu verifikasi tanpa peran maupun sesi. Admin, Ketua RW, atau Ketua RT dapat melihat pendaftaran yang teleponnya cocok dengan data warga aktif di wilayahnya dan menyetujui akun sebagai Warga. Akun dengan nomor telepon yang belum tercatat pada data warga tidak dapat disetujui.
 
-Pengajuan surat menerima `jenisSuratId` dan `keperluan`; warga hanya dapat melihat pengajuan miliknya. Pengurus hanya dapat memutuskan pengajuan dalam organisasi/wilayah yang ditugaskan. Profil menerima `name`, `email`, dan `phone`; penggantian kata sandi menerima `currentPassword` dan `newPassword`.
+Pengajuan surat menerima `jenisSuratId` dan `keperluan`; warga hanya dapat melihat pengajuan miliknya. Keputusan menerima `keputusan` (`setuju`/`tolak`) dan `catatan` opsional. Ketua RT memutuskan tahap pertama; persetujuan diteruskan ke Admin RW/Ketua RW, dan surat baru diterbitkan pada tahap RW. Penolakan pada tahap mana pun menutup pengajuan. Profil menerima `name`, `email`, dan `phone`; penggantian kata sandi menerima `currentPassword` dan `newPassword`.
 
-Penulisan data memerlukan izin modul/aksi pada `peran_izin_akses` dan selalu dibatasi pada organisasi serta wilayah penugasan. Super Admin tanpa organisasi aktif harus mengirim `organizationId`. Pembuatan keluarga menerima `rtId`, `familyNumber` (16 digit), `address`, `houseNumber`, dan `housingType`. Pembuatan warga menerima `familyId`, `nik` (16 digit), `name`, `sex` (`L`/`P`), serta data profil opsional. NIK tidak dikembalikan oleh resource dan tidak dicatat dalam audit.
+Penulisan data memerlukan izin modul/aksi pada `peran_izin_akses` dan selalu dibatasi pada organisasi serta wilayah penugasan. Super Admin tanpa organisasi aktif harus mengirim `organizationId`. Pembuatan keluarga menerima `rtId`, `familyNumber` (16 digit), `address` (nama jalan/gang), `houseNumber`, `kelurahan`, `kecamatan`, `city`, `postalCode`, dan `housingType`. Perubahan keluarga menerima field alamat yang sama; `rtId` dapat dipakai untuk memindahkan keluarga ke RT lain yang diizinkan. RW/RT dibuat melalui `/regions/rw` dan `/regions/rt`; kedua endpoint hanya dapat digunakan Super Admin/Admin RW, dan nomor harus unik di dalam organisasi/RW. Pembuatan warga menerima `familyId`, `nik` (16 digit), `name`, `sex` (`L`/`P`), serta data profil opsional. NIK tidak dikembalikan oleh resource dan tidak dicatat dalam audit.
 
-Pencatatan mutasi menerima `residentId`, `type` (`pindah_masuk`, `pindah_keluar`, `lahir`, `meninggal`, atau `perubahan_status`), `effectiveDate`, serta `originDestination` dan `note` opsional. Untuk mutasi pindah keluar dan meninggal, status warga diperbarui bersamaan dengan catatan mutasi dalam satu transaksi. Endpoint memerlukan `mutasi_warga.create` dan dibatasi ke wilayah penugasan.
+Pengajuan mutasi menerima `residentId`, `type` (`pindah_masuk`, `pindah_keluar`, `lahir`, `meninggal`, atau `perubahan_status`), `effectiveDate`, serta `originDestination` dan `note` opsional. Mutasi dibuat dengan status `menunggu_rt`; persetujuan Ketua RT meneruskannya ke Ketua RW. Status warga untuk mutasi pindah keluar/meninggal hanya diperbarui setelah persetujuan RW. Keputusan menerima `keputusan` (`setuju`/`tolak`), `catatan` opsional, dan `organizationId` bila diperlukan. Endpoint pembuatan memerlukan `mutasi_warga.create`; keputusan memerlukan `mutasi_warga.approve`.
 
 Pembuatan tagihan menerima `familyId`, `periodId`, `categoryId`, `amount`, `dueDate` (`YYYY-MM-DD`), dan `description`; periode harus berstatus `terbit`. Keputusan pembayaran menerima `keputusan` (`setuju`/`tolak`) dan `catatan`; keputusan setuju memperbarui total pembayaran tagihan dan kas masuk dalam satu transaksi. Pengumuman menerima `title`, `body`, `rtId` opsional, `publishAt`, dan `expiresAt`; kegiatan menerima `title`, `description`, `type`, `startAt`, `endAt`, `location`, dan `rtId`. Waktu menerima `YYYY-MM-DD HH:MM[:SS]`.
 
@@ -151,7 +169,7 @@ Pembuatan pembayaran menerima `invoiceId`, `amount`, `method` (`qris`, `transfer
 
 Pembayaran yang baru terverifikasi menerbitkan nomor kuitansi di dalam transaksi verifikasi. `GET /payments/{id}/receipt` hanya mengembalikan data kuitansi jika pembayaran sudah terverifikasi dan akun berhak melihat pembayaran tersebut.
 
-Pengaduan dibuat dengan `category` (`kehilangan`, `keamanan`, `fasilitas_rusak`, `kebersihan`, atau `lainnya`), `title`, `description`, dan `private` (boolean). Akun harus terhubung dengan data warga aktif. Tindak lanjut menerima `status` (`diproses`, `selesai`, atau `ditolak`) dan `response` opsional; pengaduan dan tanggapan dibatasi menurut organisasi/wilayah serta memerlukan izin `pengaduan.update`. Daftar pengaduan untuk akses terbatas hanya menampilkan milik warga tersebut; daftar pengurus mengikuti wilayah penugasan.
+Pengaduan dibuat dengan `category` (`kehilangan`, `keamanan`, `fasilitas_rusak`, `kebersihan`, atau `lainnya`), `title`, `description`, dan `private` (boolean). Akun harus terhubung dengan data warga aktif. Keputusan persetujuan menerima `status` (`setuju`/`tolak`) dan `response` opsional: Ketua RT meneruskan pengaduan ke RW, lalu persetujuan RW menempatkannya ke `diproses`. Setelah disetujui RW, tindak lanjut menerima `status` (`selesai` atau `ditolak`) dan `response` opsional. Pengaduan dan tanggapan dibatasi menurut organisasi/wilayah serta memerlukan izin `pengaduan.update`. Daftar pengaduan untuk akses terbatas hanya menampilkan milik warga tersebut; daftar pengurus mengikuti wilayah penugasan.
 
 Konfirmasi kehadiran kegiatan menerima `status` (`akan_hadir` atau `tidak_hadir`) dan hanya dapat dibuat untuk warga yang tertaut ke akun, pada kegiatan global atau wilayah warga tersebut. Satu konfirmasi per warga/kegiatan dapat diperbarui.
 

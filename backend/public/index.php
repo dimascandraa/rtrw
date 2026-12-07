@@ -35,6 +35,9 @@ try {
 } catch (BackupRestoreException $exception) {
     error_log('Sistem RT/RW backup restore operation failed: ' . $exception->getMessage());
     jsonError(500, 'restore_failed', 'Pemulihan gagal dan perubahan database dibatalkan.');
+} catch (PasswordResetConfigurationException $exception) {
+    error_log('Sistem RT/RW password reset configuration error: ' . $exception->getMessage());
+    jsonError(503, 'password_reset_unavailable', 'Layanan lupa kata sandi belum dikonfigurasi. Hubungi administrator.');
 } catch (RuntimeException $exception) {
     error_log('Sistem RT/RW configuration error: ' . $exception->getMessage());
     jsonError(500, 'configuration_error', 'Konfigurasi backend tidak valid. Periksa backend/.env.');

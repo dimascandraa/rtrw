@@ -35,6 +35,12 @@ function dispatchApi(PDO $connection, array $configuration): void
     if ($route === 'auth/register' && $method === 'POST') {
         registerAccount($connection);
     }
+    if ($route === 'auth/password-reset/request' && $method === 'POST') {
+        requestPasswordReset($connection);
+    }
+    if ($route === 'auth/password-reset/complete' && $method === 'POST') {
+        completePasswordReset($connection);
+    }
     if ($route === 'auth/logout' && $method === 'POST') {
         logout($connection, $configuration);
     }
@@ -92,6 +98,12 @@ function dispatchApi(PDO $connection, array $configuration): void
     if ($route === 'families' && $method === 'POST') {
         createFamily($connection, authenticatedUser($connection));
     }
+    if ($route === 'regions/rw' && $method === 'POST') {
+        createRw($connection, authenticatedUser($connection));
+    }
+    if ($route === 'regions/rt' && $method === 'POST') {
+        createRt($connection, authenticatedUser($connection));
+    }
     if (preg_match('/\Afamilies\/([1-9][0-9]*)\z/', $route, $familyMatch) === 1 && $method === 'PATCH') {
         updateFamily($connection, authenticatedUser($connection), (int) $familyMatch[1]);
     }
@@ -103,6 +115,9 @@ function dispatchApi(PDO $connection, array $configuration): void
     }
     if ($route === 'mutations' && $method === 'POST') {
         createResidentMutation($connection, authenticatedUser($connection));
+    }
+    if (preg_match('/\Amutations\/([1-9][0-9]*)\/decision\z/', $route, $mutationMatch) === 1 && $method === 'POST') {
+        decideResidentMutation($connection, authenticatedUser($connection), (int) $mutationMatch[1]);
     }
     if (preg_match('/\Aresidents\/([1-9][0-9]*)\z/', $route, $residentMatch) === 1 && $method === 'PATCH') {
         updateResident($connection, authenticatedUser($connection), (int) $residentMatch[1]);
@@ -238,6 +253,8 @@ function dispatchApi(PDO $connection, array $configuration): void
         'families' => ['POST'],
         'residents' => ['POST'],
         'mutations' => ['POST'],
+        'regions/rw' => ['POST'],
+        'regions/rt' => ['POST'],
         'invoices' => ['POST'],
         'invoices/generate' => ['POST'],
         'billing-periods' => ['POST'],
@@ -277,6 +294,9 @@ function dispatchApi(PDO $connection, array $configuration): void
         $knownRoutes[$route] = ['PATCH', 'DELETE'];
     }
     if (preg_match('/\Apayments\/[1-9][0-9]*\/decision\z/', $route) === 1) {
+        $knownRoutes[$route] = ['POST'];
+    }
+    if (preg_match('/\Amutations\/[1-9][0-9]*\/decision\z/', $route) === 1) {
         $knownRoutes[$route] = ['POST'];
     }
     if (preg_match('/\Apayments\/[1-9][0-9]*\/receipt\z/', $route) === 1) {

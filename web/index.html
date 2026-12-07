@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#214b40">
+    <meta name="referrer" content="no-referrer">
     <meta name="description" content="Sistem Informasi RT/RW untuk mengelola data dan layanan lingkungan.">
     <title>Sistem RT/RW — Satu lingkungan, satu data</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -57,6 +58,29 @@
             </div>
             <button class="button button-primary login-submit" type="submit">Masuk</button>
           </form>
+          <form id="forgot-password-form" hidden>
+            <label for="reset-identity">Email atau nomor WhatsApp</label>
+            <input id="reset-identity" name="identity" type="text" autocomplete="email" maxlength="150" required>
+            <label for="reset-channel">Kirim tautan melalui</label>
+            <select id="reset-channel" name="channel" required>
+              <option value="email">Email</option>
+              <option value="whatsapp">WhatsApp</option>
+            </select>
+            <button class="button button-primary login-submit" type="submit">Kirim tautan</button>
+            <p class="registration-note">Jika kontak cocok dengan akun aktif, tautan reset akan dikirim dan berlaku 30 menit.</p>
+            <p class="login-footnote"><button id="back-to-login-from-forgot" class="text-button" type="button">Kembali ke masuk</button></p>
+          </form>
+          <form id="reset-password-form" hidden>
+            <div class="password-label">
+              <label for="reset-new-password">Kata sandi baru (minimal 8 karakter)</label>
+              <button id="toggle-reset-password" class="text-button" type="button" aria-label="Tampilkan kata sandi baru" aria-controls="reset-new-password reset-password-confirm">Tampilkan</button>
+            </div>
+            <input id="reset-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" required>
+            <label for="reset-password-confirm">Konfirmasi kata sandi baru</label>
+            <input id="reset-password-confirm" name="passwordConfirm" type="password" autocomplete="new-password" minlength="8" required>
+            <button class="button button-primary login-submit" type="submit">Ganti kata sandi</button>
+            <p class="login-footnote"><button id="back-to-login-from-reset" class="text-button" type="button">Kembali ke masuk</button></p>
+          </form>
           <form id="register-form" hidden>
             <label for="register-name">Nama lengkap</label>
             <input id="register-name" name="name" type="text" autocomplete="name" maxlength="150" required>
@@ -64,10 +88,13 @@
             <input id="register-email" name="email" type="email" autocomplete="email" maxlength="150" placeholder="nama@email.com">
             <label for="register-phone">Nomor telepon</label>
             <input id="register-phone" name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="08xxxxxxxxxx" required>
-            <label for="register-password">Kata sandi (minimal 8 karakter)</label>
+            <div class="password-label">
+              <label for="register-password">Kata sandi (minimal 8 karakter)</label>
+              <button id="toggle-register-password" class="text-button" type="button" aria-label="Tampilkan kata sandi" aria-controls="register-password register-password-confirm">Tampilkan</button>
+            </div>
             <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-            <label for="register-family-members">Anggota keluarga (nama dan hubungan)</label>
-            <textarea id="register-family-members" name="familyMembers" rows="4" maxlength="2000" placeholder="Contoh: Siti - Istri&#10;Bima - Anak" required></textarea>
+            <label for="register-password-confirm">Konfirmasi kata sandi</label>
+            <input id="register-password-confirm" name="passwordConfirm" type="password" autocomplete="new-password" minlength="8" required>
             <button class="button button-primary login-submit" type="submit">Daftar akun</button>
             <p class="registration-note">Akun baru menunggu persetujuan admin, Ketua RW, atau Ketua RT. Gunakan nomor telepon yang terdaftar pada data warga.</p>
             <p class="login-footnote"><button id="show-login" class="text-button" type="button">Sudah punya akun? Masuk</button></p>
@@ -163,6 +190,38 @@
         <div class="app-dialog-actions">
           <button id="app-dialog-cancel" class="button button-outline" type="button">Batal</button>
           <button id="app-dialog-confirm" class="button button-primary" type="button">OK</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="family-edit-dialog" class="app-dialog app-dialog-wide">
+      <form id="family-edit-form" method="dialog">
+        <h2>Ubah data keluarga</h2>
+        <input name="familyId" type="hidden">
+        <input name="organizationId" type="hidden">
+        <label for="family-edit-rw">RW</label>
+        <select id="family-edit-rw" name="rwId" required disabled><option value="">Memuat wilayah...</option></select>
+        <label for="family-edit-rt">RT</label>
+        <select id="family-edit-rt" name="rtId" required disabled><option value="">Pilih RW terlebih dahulu</option></select>
+        <label for="family-edit-address">Nama jalan/gang</label>
+        <input id="family-edit-address" name="address" maxlength="255" required>
+        <label for="family-edit-house-number">Nomor rumah</label>
+        <input id="family-edit-house-number" name="houseNumber" maxlength="20">
+        <label for="family-edit-kelurahan">Kelurahan/desa</label>
+        <input id="family-edit-kelurahan" name="kelurahan" maxlength="100">
+        <label for="family-edit-kecamatan">Kecamatan</label>
+        <input id="family-edit-kecamatan" name="kecamatan" maxlength="100">
+        <label for="family-edit-city">Kota/kabupaten</label>
+        <input id="family-edit-city" name="city" maxlength="100">
+        <label for="family-edit-postal-code">Kode pos</label>
+        <input id="family-edit-postal-code" name="postalCode" inputmode="numeric" maxlength="10">
+        <label for="family-edit-housing-type">Jenis hunian</label>
+        <select id="family-edit-housing-type" name="housingType" required>
+          <option value="milik_sendiri">Milik sendiri</option><option value="kontrak">Kontrak</option>
+          <option value="kos">Kos</option><option value="kosong">Kosong</option>
+        </select>
+        <div class="app-dialog-actions">
+          <button class="button button-outline" type="button" data-close-family-edit>Batal</button>
+          <button class="button button-primary" type="submit">Simpan perubahan</button>
         </div>
       </form>
     </dialog>

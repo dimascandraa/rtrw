@@ -31,7 +31,7 @@ function listResource(PDO $connection, array $user, string $resource): void
             'rw' => 'rw.id',
             'limited' => 'm.id_warga = :resident_id',
             'search' => ['w.nama_lengkap', 'm.jenis_mutasi', 'm.asal_tujuan', 'm.catatan'],
-            'query' => 'SELECT m.id, w.nama_lengkap AS nama_warga, m.jenis_mutasi,
+            'query' => 'SELECT m.id, m.id_organisasi, m.status_persetujuan, w.nama_lengkap AS nama_warga, m.jenis_mutasi,
                     m.tanggal_berlaku, m.asal_tujuan, m.catatan
                 FROM mutasi_warga m
                 INNER JOIN warga w ON w.id = m.id_warga
@@ -81,7 +81,8 @@ function listResource(PDO $connection, array $user, string $resource): void
                 WHERE id = :resident_id AND status = \'aktif\' AND dihapus_pada IS NULL
             )',
             'search' => ['k.alamat', 'k.nomor_rumah', 'rt.nomor_rt', 'rw.nomor_rw'],
-            'query' => 'SELECT k.id, k.id_organisasi, k.id_rt, k.alamat, k.nomor_rumah, k.jenis_hunian,
+            'query' => 'SELECT k.id, k.id_organisasi, k.id_rt, k.alamat, k.nomor_rumah,
+                    k.kelurahan, k.kecamatan, k.kota, k.kode_pos, k.jenis_hunian,
                     rt.nomor_rt, rw.nomor_rw,
                     (SELECT COUNT(*) FROM warga w
                      WHERE w.id_keluarga = k.id AND w.status = \'aktif\' AND w.dihapus_pada IS NULL) AS jumlah_warga
@@ -244,7 +245,7 @@ function listResource(PDO $connection, array $user, string $resource): void
             'organization' => 'c.id_organisasi',
             'limited' => 'c.aktif = 1',
             'search' => ['c.kategori', 'c.nama', 'c.telepon', 'c.alamat'],
-            'query' => 'SELECT c.id, c.kategori, c.nama, c.telepon, c.alamat
+            'query' => 'SELECT c.id, c.id_organisasi, c.kategori, c.nama, c.telepon, c.alamat
                 FROM kontak_darurat c WHERE c.aktif = 1',
         ],
         'pengguna' => [
@@ -300,7 +301,7 @@ function listResource(PDO $connection, array $user, string $resource): void
                     rt.id AS id_rt, rt.nomor_rt, rt.nama_ketua AS ketua_rt
                 FROM rw
                 LEFT JOIN rt ON rt.id_rw = rw.id
-                WHERE rw.dihapus_pada IS NULL',
+                WHERE rw.dihapus_pada IS NULL AND (rt.dihapus_pada IS NULL OR rt.id IS NULL)',
         ],
         'organisasi' => [
             'permission' => 'wilayah.read',
@@ -373,6 +374,7 @@ function listResource(PDO $connection, array $user, string $resource): void
 
     $regionalLetterApprover = $resource === 'pengajuan-surat'
         && in_array($user['role_code'], ['ketua_rt', 'ketua_rw'], true);
+    $regionalCatalogManager = $resource === 'wilayah' && $user['role_code'] === 'admin_rw';
     $regionalContentAccess = !empty($configuration['region_safe_when_restricted'])
         && ($user['rt_id'] !== null || $user['rw_id'] !== null);
     if ((int) $permission['terbatas'] === 1 && !$regionalLetterApprover && !$regionalContentAccess) {
@@ -383,14 +385,14 @@ function listResource(PDO $connection, array $user, string $resource): void
         if (strpos($configuration['limited'], ':resident_id') !== false) {
             $parameters['resident_id'] = (int) $user['id_warga'];
         }
-    } elseif (isset($configuration['rt']) && $user['rt_id'] !== null) {
+    } elseif (!$regionalCatalogManager && isset($configuration['rt']) && $user['rt_id'] !== null) {
         if (!empty($configuration['include_global_for_region'])) {
             $query .= ' AND (' . $configuration['rt'] . ' = :rt_id OR ' . $configuration['rt'] . ' IS NULL)';
         } else {
             $query .= ' AND ' . $configuration['rt'] . ' = :rt_id';
         }
         $parameters['rt_id'] = (int) $user['rt_id'];
-    } elseif (isset($configuration['rw']) && $user['rw_id'] !== null) {
+    } elseif (!$regionalCatalogManager && isset($configuration['rw']) && $user['rw_id'] !== null) {
         if (!empty($configuration['include_global_for_region'])) {
             $query .= ' AND (' . $configuration['rw'] . ' = :rw_id OR ' . $configuration['rt'] . ' IS NULL)';
         } else {

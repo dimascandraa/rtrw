@@ -201,6 +201,111 @@ function operationFamily(PDO $connection, array $user, int $organizationId, int 
     return $family;
 }
 
+function createRw(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'wilayah.create');
+    if (!in_array($user['role_code'], ['super_admin', 'admin_rw'], true)) {
+        jsonError(403, 'forbidden', 'Hanya Super Admin dan Admin RW yang dapat menambah RW.');
+    }
+
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $number = operationText($body, 'number', 'Nomor RW', 5);
+    $chairName = operationText($body, 'chairName', 'Nama Ketua RW', 100, false);
+    $organization = $connection->prepare(
+        'SELECT id FROM organisasi WHERE id = :organization_id AND status = \'aktif\' AND dihapus_pada IS NULL'
+    );
+    $organization->execute(['organization_id' => $organizationId]);
+    if ($organization->fetchColumn() === false) {
+        jsonError(422, 'invalid_organization', 'Organisasi tidak tersedia.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $insert = $connection->prepare(
+            'INSERT INTO rw (id_organisasi, nomor_rw, nama_ketua)
+            VALUES (:organization_id, :number, :chair_name)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'number' => $number,
+            'chair_name' => $chairName,
+        ]);
+        $rwId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'buat_rw', 'rw', $rwId);
+        $connection->commit();
+    } catch (PDOException $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        if (($exception->errorInfo[0] ?? null) === '23000') {
+            jsonError(409, 'rw_exists', 'Nomor RW tersebut sudah terdaftar pada organisasi ini.');
+        }
+        throw $exception;
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['id' => $rwId, 'message' => 'Data RW berhasil ditambahkan.'], 201);
+}
+
+function createRt(PDO $connection, array $user): void
+{
+    requirePermission($connection, $user, 'wilayah.create');
+    if (!in_array($user['role_code'], ['super_admin', 'admin_rw'], true)) {
+        jsonError(403, 'forbidden', 'Hanya Super Admin dan Admin RW yang dapat menambah RT.');
+    }
+
+    $body = jsonRequestBody();
+    $organizationId = operationOrganizationId($user, $body);
+    $rwId = operationPositiveId($body['rwId'] ?? null, 'rwId');
+    $number = operationText($body, 'number', 'Nomor RT', 5);
+    $chairName = operationText($body, 'chairName', 'Nama Ketua RT', 100, false);
+    $rw = $connection->prepare(
+        'SELECT id FROM rw
+        WHERE id = :rw_id AND id_organisasi = :organization_id AND dihapus_pada IS NULL'
+    );
+    $rw->execute(['rw_id' => $rwId, 'organization_id' => $organizationId]);
+    if ($rw->fetchColumn() === false) {
+        jsonError(422, 'invalid_region', 'RW tidak tersedia dalam organisasi Anda.');
+    }
+
+    $connection->beginTransaction();
+    try {
+        $insert = $connection->prepare(
+            'INSERT INTO rt (id_organisasi, id_rw, nomor_rt, nama_ketua)
+            VALUES (:organization_id, :rw_id, :number, :chair_name)'
+        );
+        $insert->execute([
+            'organization_id' => $organizationId,
+            'rw_id' => $rwId,
+            'number' => $number,
+            'chair_name' => $chairName,
+        ]);
+        $rtId = (int) $connection->lastInsertId();
+        operationAudit($connection, $user, $organizationId, 'buat_rt', 'rt', $rtId);
+        $connection->commit();
+    } catch (PDOException $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        if (($exception->errorInfo[0] ?? null) === '23000') {
+            jsonError(409, 'rt_exists', 'Nomor RT tersebut sudah terdaftar pada RW ini.');
+        }
+        throw $exception;
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess(['id' => $rtId, 'message' => 'Data RT berhasil ditambahkan.'], 201);
+}
+
 function createFamily(PDO $connection, array $user): void
 {
     requirePermission($connection, $user, 'keluarga.create');
@@ -210,6 +315,10 @@ function createFamily(PDO $connection, array $user): void
     $familyNumber = operationText($body, 'familyNumber', 'Nomor KK', 16);
     $address = operationText($body, 'address', 'Alamat', 255);
     $houseNumber = operationText($body, 'houseNumber', 'Nomor rumah', 20, false);
+    $kelurahan = operationText($body, 'kelurahan', 'Kelurahan/desa', 100, false);
+    $kecamatan = operationText($body, 'kecamatan', 'Kecamatan', 100, false);
+    $city = operationText($body, 'city', 'Kota/kabupaten', 100, false);
+    $postalCode = operationText($body, 'postalCode', 'Kode pos', 10, false);
     $housingType = $body['housingType'] ?? 'milik_sendiri';
     $housingTypes = ['milik_sendiri', 'kontrak', 'kos', 'kosong'];
     if (preg_match('/\A[0-9]{16}\z/', (string) $familyNumber) !== 1
@@ -244,8 +353,10 @@ function createFamily(PDO $connection, array $user): void
     $connection->beginTransaction();
     try {
         $insert = $connection->prepare(
-            'INSERT INTO keluarga (id_organisasi, id_rt, nomor_kk, alamat, nomor_rumah, jenis_hunian)
-            VALUES (:organization_id, :rt_id, :family_number, :address, :house_number, :housing_type)'
+            'INSERT INTO keluarga
+                (id_organisasi, id_rt, nomor_kk, alamat, nomor_rumah, kelurahan, kecamatan, kota, kode_pos, jenis_hunian)
+            VALUES
+                (:organization_id, :rt_id, :family_number, :address, :house_number, :kelurahan, :kecamatan, :city, :postal_code, :housing_type)'
         );
         $insert->execute([
             'organization_id' => $organizationId,
@@ -253,6 +364,10 @@ function createFamily(PDO $connection, array $user): void
             'family_number' => $familyNumber,
             'address' => $address,
             'house_number' => $houseNumber,
+            'kelurahan' => $kelurahan,
+            'kecamatan' => $kecamatan,
+            'city' => $city,
+            'postal_code' => $postalCode,
             'housing_type' => $housingType,
         ]);
         $familyId = (int) $connection->lastInsertId();
@@ -275,6 +390,11 @@ function updateFamily(PDO $connection, array $user, int $familyId): void
     $organizationId = operationOrganizationId($user, $body);
     $address = operationText($body, 'address', 'Alamat', 255);
     $houseNumber = operationText($body, 'houseNumber', 'Nomor rumah', 20, false);
+    $kelurahan = operationText($body, 'kelurahan', 'Kelurahan/desa', 100, false);
+    $kecamatan = operationText($body, 'kecamatan', 'Kecamatan', 100, false);
+    $city = operationText($body, 'city', 'Kota/kabupaten', 100, false);
+    $postalCode = operationText($body, 'postalCode', 'Kode pos', 10, false);
+    $rtId = isset($body['rtId']) ? operationPositiveId($body['rtId'], 'rtId') : null;
     $housingType = $body['housingType'] ?? 'milik_sendiri';
     if (!is_string($housingType) || !in_array($housingType, ['milik_sendiri', 'kontrak', 'kos', 'kosong'], true)) {
         jsonError(422, 'validation_error', 'Jenis hunian tidak valid.');
@@ -283,13 +403,42 @@ function updateFamily(PDO $connection, array $user, int $familyId): void
     $connection->beginTransaction();
     try {
         $family = operationFamily($connection, $user, $organizationId, $familyId, true);
+        if ($rtId !== null) {
+            $region = $connection->prepare(
+                'SELECT id FROM rt WHERE id = :rt_id AND id_organisasi = :organization_id AND dihapus_pada IS NULL'
+            );
+            $region->execute(['rt_id' => $rtId, 'organization_id' => $organizationId]);
+            if ($region->fetchColumn() === false) {
+                $connection->rollBack();
+                jsonError(422, 'invalid_region', 'RT tidak tersedia dalam organisasi Anda.');
+            }
+            if ($user['role_code'] !== 'super_admin' && $user['rt_id'] !== null && (int) $user['rt_id'] !== $rtId) {
+                $connection->rollBack();
+                jsonError(403, 'forbidden_region', 'Anda tidak dapat memindahkan keluarga ke RT lain.');
+            }
+            if ($user['role_code'] !== 'super_admin' && $user['rw_id'] !== null) {
+                $rwCheck = $connection->prepare('SELECT id FROM rt WHERE id = :rt_id AND id_rw = :rw_id');
+                $rwCheck->execute(['rt_id' => $rtId, 'rw_id' => (int) $user['rw_id']]);
+                if ($rwCheck->fetchColumn() === false) {
+                    $connection->rollBack();
+                    jsonError(403, 'forbidden_region', 'RT berada di luar wilayah RW Anda.');
+                }
+            }
+        }
         $update = $connection->prepare(
-            'UPDATE keluarga SET alamat = :address, nomor_rumah = :house_number, jenis_hunian = :housing_type
+            'UPDATE keluarga SET alamat = :address, nomor_rumah = :house_number,
+                kelurahan = :kelurahan, kecamatan = :kecamatan, kota = :city, kode_pos = :postal_code,
+                id_rt = COALESCE(:rt_id, id_rt), jenis_hunian = :housing_type
             WHERE id = :family_id'
         );
         $update->execute([
             'address' => $address,
             'house_number' => $houseNumber,
+            'kelurahan' => $kelurahan,
+            'kecamatan' => $kecamatan,
+            'city' => $city,
+            'postal_code' => $postalCode,
+            'rt_id' => $rtId,
             'housing_type' => $housingType,
             'family_id' => $familyId,
         ]);
@@ -1044,8 +1193,8 @@ function createResidentMutation(PDO $connection, array $user): void
 
         $insert = $connection->prepare(
             'INSERT INTO mutasi_warga
-                (id_organisasi, id_warga, jenis_mutasi, tanggal_berlaku, asal_tujuan, catatan, dicatat_oleh)
-            VALUES (:organization_id, :resident_id, :type, :effective_date, :origin_destination, :note, :actor_id)'
+                (id_organisasi, id_warga, jenis_mutasi, tanggal_berlaku, asal_tujuan, catatan, dicatat_oleh, status_persetujuan)
+            VALUES (:organization_id, :resident_id, :type, :effective_date, :origin_destination, :note, :actor_id, \'menunggu_rt\')'
         );
         $insert->execute([
             'organization_id' => $organizationId,
@@ -1058,12 +1207,6 @@ function createResidentMutation(PDO $connection, array $user): void
         ]);
         $mutationId = (int) $connection->lastInsertId();
 
-        $newResidentStatus = $type === 'pindah_keluar' ? 'pindah'
-            : ($type === 'meninggal' ? 'meninggal' : null);
-        if ($newResidentStatus !== null) {
-            $update = $connection->prepare('UPDATE warga SET status = :status WHERE id = :resident_id');
-            $update->execute(['status' => $newResidentStatus, 'resident_id' => $residentId]);
-        }
         operationAudit($connection, $user, $organizationId, 'catat_mutasi_warga', 'mutasi_warga', $mutationId);
         $connection->commit();
     } catch (Throwable $exception) {
@@ -1073,7 +1216,105 @@ function createResidentMutation(PDO $connection, array $user): void
         throw $exception;
     }
 
-    jsonSuccess(['id' => $mutationId, 'message' => 'Mutasi warga berhasil dicatat.'], 201);
+    jsonSuccess(['id' => $mutationId, 'message' => 'Mutasi diajukan dan menunggu persetujuan Ketua RT.'], 201);
+}
+
+function decideResidentMutation(PDO $connection, array $user, int $mutationId): void
+{
+    requirePermission($connection, $user, 'mutasi_warga.approve');
+    if (!in_array($user['role_code'], ['super_admin', 'admin_rw', 'ketua_rw', 'ketua_rt'], true)) {
+        jsonError(403, 'forbidden', 'Peran Anda tidak dapat menyetujui mutasi warga.');
+    }
+
+    $body = jsonRequestBody();
+    $decision = $body['keputusan'] ?? null;
+    $note = operationText($body, 'catatan', 'Catatan', 500, false);
+    if (!is_string($decision) || !in_array($decision, ['setuju', 'tolak'], true)) {
+        jsonError(422, 'validation_error', 'Keputusan mutasi harus setuju atau tolak.');
+    }
+    $organizationId = operationOrganizationId($user, $body);
+    $scope = operationScope('m.id_organisasi', 'k.id_rt', $user, $organizationId);
+
+    $connection->beginTransaction();
+    try {
+        $query = 'SELECT m.id, m.id_warga, m.jenis_mutasi, m.status_persetujuan, m.id_organisasi
+            FROM mutasi_warga m
+            INNER JOIN warga w ON w.id = m.id_warga
+            INNER JOIN keluarga k ON k.id = w.id_keluarga
+            WHERE m.id = :mutation_id AND ' . $scope['where'] . ' FOR UPDATE';
+        $statement = $connection->prepare($query);
+        $statement->execute(array_merge(['mutation_id' => $mutationId], $scope['parameters']));
+        $mutation = $statement->fetch();
+        if ($mutation === false) {
+            $connection->rollBack();
+            jsonError(404, 'mutation_not_found', 'Mutasi tidak ditemukan atau berada di luar wilayah Anda.');
+        }
+
+        $currentStage = $mutation['status_persetujuan'];
+        $expectedStage = $user['role_code'] === 'ketua_rt' ? 'menunggu_rt' : 'menunggu_rw';
+        if ($user['role_code'] !== 'super_admin' && $currentStage !== $expectedStage) {
+            $connection->rollBack();
+            jsonError(409, 'approval_stage_mismatch', $currentStage === 'menunggu_rw'
+                ? 'Mutasi ini sedang menunggu keputusan Ketua RW.'
+                : 'Mutasi ini belum disetujui Ketua RT atau sudah diputuskan.');
+        }
+        if (!in_array($currentStage, ['menunggu_rt', 'menunggu_rw'], true)) {
+            $connection->rollBack();
+            jsonError(409, 'mutation_already_decided', 'Mutasi ini sudah diputuskan.');
+        }
+
+        $stage = $currentStage === 'menunggu_rt' ? 1 : 2;
+        if ($stage === 1) {
+            $nextStatus = $decision === 'setuju' ? 'menunggu_rw' : 'ditolak';
+            $update = $connection->prepare(
+                'UPDATE mutasi_warga SET status_persetujuan = :status,
+                    disetujui_rt_oleh = :actor_id, disetujui_rt_pada = NOW(), catatan_rt = :note
+                WHERE id = :mutation_id'
+            );
+        } else {
+            $nextStatus = $decision === 'setuju' ? 'disetujui' : 'ditolak';
+            $update = $connection->prepare(
+                'UPDATE mutasi_warga SET status_persetujuan = :status,
+                    disetujui_rw_oleh = :actor_id, disetujui_rw_pada = NOW(), catatan_rw = :note
+                WHERE id = :mutation_id'
+            );
+        }
+        $update->execute([
+            'status' => $nextStatus,
+            'actor_id' => (int) $user['id'],
+            'note' => $note,
+            'mutation_id' => $mutationId,
+        ]);
+
+        if ($decision === 'setuju' && $stage === 2) {
+            $residentStatus = $mutation['jenis_mutasi'] === 'pindah_keluar' ? 'pindah'
+                : ($mutation['jenis_mutasi'] === 'meninggal' ? 'meninggal' : null);
+            if ($residentStatus !== null) {
+                $residentUpdate = $connection->prepare('UPDATE warga SET status = :status WHERE id = :resident_id');
+                $residentUpdate->execute(['status' => $residentStatus, 'resident_id' => $mutation['id_warga']]);
+            }
+        }
+        operationAudit(
+            $connection,
+            $user,
+            (int) $mutation['id_organisasi'],
+            ($decision === 'setuju' ? 'setujui' : 'tolak') . '_mutasi_tahap_' . $stage,
+            'mutasi_warga',
+            $mutationId
+        );
+        $connection->commit();
+    } catch (Throwable $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        throw $exception;
+    }
+
+    jsonSuccess([
+        'message' => $decision === 'tolak'
+            ? 'Mutasi ditolak.'
+            : ($stage === 1 ? 'Mutasi disetujui RT dan diteruskan ke RW.' : 'Mutasi disetujui RW.'),
+    ]);
 }
 
 function invoiceWriteScope(PDO $connection, array $user, int $organizationId, int $invoiceId, bool $lock = false): array

@@ -356,7 +356,7 @@ function decideComplaint(PDO $connection, array $user, int $complaintId): void
     requirePermission($connection, $user, 'pengaduan.update');
     $body = jsonRequestBody();
     $status = $body['status'] ?? null;
-    if (!is_string($status) || !in_array($status, ['diproses', 'selesai', 'ditolak'], true)) {
+    if (!is_string($status) || !in_array($status, ['setuju', 'tolak', 'diproses', 'selesai', 'ditolak'], true)) {
         jsonError(422, 'validation_error', 'Status tindak lanjut tidak valid.');
     }
     $response = operationText($body, 'response', 'Tanggapan', 65535, false);
@@ -366,7 +366,7 @@ function decideComplaint(PDO $connection, array $user, int $complaintId): void
     $connection->beginTransaction();
     try {
         $existing = $connection->prepare(
-            'SELECT p.status FROM pengaduan p
+            'SELECT p.status, p.id_organisasi FROM pengaduan p
             INNER JOIN warga w ON w.id = p.id_warga
             INNER JOIN keluarga k ON k.id = w.id_keluarga
             WHERE p.id = :complaint_id AND ' . $scope['where'] . ' FOR UPDATE'
@@ -382,8 +382,50 @@ function decideComplaint(PDO $connection, array $user, int $complaintId): void
             jsonError(409, 'complaint_closed', 'Pengaduan ini sudah ditutup.');
         }
 
-        $update = $connection->prepare('UPDATE pengaduan SET status = :status WHERE id = :complaint_id');
-        $update->execute(['status' => $status, 'complaint_id' => $complaintId]);
+        $isApproval = in_array($status, ['setuju', 'tolak'], true);
+        $approvalStage = null;
+        if ($isApproval) {
+            if (!in_array($user['role_code'], ['super_admin', 'admin_rw', 'ketua_rw', 'ketua_rt'], true)) {
+                $connection->rollBack();
+                jsonError(403, 'forbidden', 'Peran Anda tidak dapat menyetujui pengaduan.');
+            }
+            $expectedStatus = $user['role_code'] === 'ketua_rt' ? 'baru' : 'menunggu_rw';
+            if ($user['role_code'] !== 'super_admin' && $complaint['status'] !== $expectedStatus) {
+                $connection->rollBack();
+                jsonError(409, 'approval_stage_mismatch', $complaint['status'] === 'menunggu_rw'
+                    ? 'Pengaduan ini sedang menunggu keputusan Ketua RW.'
+                    : 'Pengaduan ini belum disetujui Ketua RT atau sudah diputuskan.');
+            }
+            if (!in_array($complaint['status'], ['baru', 'menunggu_rw'], true)) {
+                $connection->rollBack();
+                jsonError(409, 'complaint_already_decided', 'Pengaduan ini sudah melewati tahap persetujuan.');
+            }
+            $approvalStage = $complaint['status'] === 'baru' ? 1 : 2;
+            $newStatus = $status === 'tolak'
+                ? 'ditolak'
+                : ($approvalStage === 1 ? 'menunggu_rw' : 'diproses');
+            $actorColumn = $approvalStage === 1 ? 'disetujui_rt_oleh' : 'disetujui_rw_oleh';
+            $timeColumn = $approvalStage === 1 ? 'disetujui_rt_pada' : 'disetujui_rw_pada';
+            $noteColumn = $approvalStage === 1 ? 'catatan_rt' : 'catatan_rw';
+            $update = $connection->prepare(
+                'UPDATE pengaduan SET status = :status, ' . $actorColumn . ' = :actor_id,
+                    ' . $timeColumn . ' = NOW(), ' . $noteColumn . ' = :note
+                WHERE id = :complaint_id'
+            );
+            $update->execute([
+                'status' => $newStatus,
+                'actor_id' => (int) $user['id'],
+                'note' => $response === '' ? null : $response,
+                'complaint_id' => $complaintId,
+            ]);
+        } else {
+            if ($complaint['status'] !== 'diproses') {
+                $connection->rollBack();
+                jsonError(409, 'approval_required', 'Pengaduan harus disetujui RT dan RW sebelum ditindaklanjuti.');
+            }
+            $update = $connection->prepare('UPDATE pengaduan SET status = :status WHERE id = :complaint_id');
+            $update->execute(['status' => $status, 'complaint_id' => $complaintId]);
+        }
         if ($response !== null) {
             $reply = $connection->prepare(
                 'INSERT INTO tanggapan_pengaduan (id_pengaduan, id_pengguna_penanggap, tanggapan)
@@ -395,7 +437,10 @@ function decideComplaint(PDO $connection, array $user, int $complaintId): void
                 'response' => $response,
             ]);
         }
-        operationAudit($connection, $user, $organizationId, 'tindak_lanjut_pengaduan', 'pengaduan', $complaintId);
+        $auditAction = $isApproval
+            ? ($status === 'setuju' ? 'setujui' : 'tolak') . '_pengaduan_tahap_' . $approvalStage
+            : 'tindak_lanjut_pengaduan';
+        operationAudit($connection, $user, (int) $complaint['id_organisasi'], $auditAction, 'pengaduan', $complaintId);
         $connection->commit();
     } catch (Throwable $exception) {
         if ($connection->inTransaction()) {
@@ -404,7 +449,13 @@ function decideComplaint(PDO $connection, array $user, int $complaintId): void
         throw $exception;
     }
 
-    jsonSuccess(['message' => 'Tindak lanjut pengaduan berhasil disimpan.']);
+    jsonSuccess([
+        'message' => $isApproval
+            ? ($status === 'tolak'
+                ? 'Pengaduan ditolak.'
+                : ($approvalStage === 1 ? 'Pengaduan disetujui RT dan diteruskan ke RW.' : 'Pengaduan disetujui RW dan diteruskan untuk diproses.'))
+            : 'Tindak lanjut pengaduan berhasil disimpan.',
+    ]);
 }
 
 function updateActivityAttendance(PDO $connection, array $user, int $activityId): void

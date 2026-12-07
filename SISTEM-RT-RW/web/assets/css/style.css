@@ -218,6 +218,8 @@ textarea:focus-visible {
 
 #login-form > label,
 #register-form > label,
+#forgot-password-form > label,
+#reset-password-form > label,
 .password-label label {
   display: block;
   margin: 0 0 9px;
@@ -227,7 +229,10 @@ textarea:focus-visible {
 
 #login-identity,
 #login-password,
-#register-form input {
+#register-form input,
+#forgot-password-form input,
+#forgot-password-form select,
+#reset-password-form input {
   width: 100%;
   height: 52px;
   margin-bottom: 20px;
@@ -241,7 +246,10 @@ textarea:focus-visible {
 
 #login-identity:focus,
 #login-password:focus,
-#register-form input:focus {
+#register-form input:focus,
+#forgot-password-form input:focus,
+#forgot-password-form select:focus,
+#reset-password-form input:focus {
   border-color: var(--pine-700);
   box-shadow: 0 0 0 4px rgba(61, 118, 101, 0.11);
   outline: none;
@@ -249,7 +257,9 @@ textarea:focus-visible {
 
 #login-identity::placeholder,
 #login-password::placeholder,
-#register-form input::placeholder {
+#register-form input::placeholder,
+#forgot-password-form input::placeholder,
+#reset-password-form input::placeholder {
   color: #a2aaa6;
 }
 
@@ -1815,6 +1825,12 @@ textarea:focus-visible {
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+.app-dialog-wide {
+  width: min(560px, calc(100vw - 32px));
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .app-dialog::backdrop {

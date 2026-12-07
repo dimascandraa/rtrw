@@ -182,6 +182,7 @@ CREATE TABLE kode_verifikasi (
   dibuat_pada      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_kodever_pengguna (id_pengguna, tujuan),
+  KEY idx_kodever_hash (hash_kode(64)),
   CONSTRAINT fk_kodever_pengguna FOREIGN KEY (id_pengguna) REFERENCES pengguna (id) ON DELETE CASCADE
 ) ENGINE=InnoDB COMMENT='Kode OTP registrasi/reset sandi (F-001); tabel tambahan di luar 40 tabel awal';
 
@@ -233,6 +234,10 @@ CREATE TABLE keluarga (
   nomor_kk            CHAR(16)     NOT NULL,
   alamat              VARCHAR(255) NOT NULL,
   nomor_rumah         VARCHAR(20)  NULL,
+  kelurahan           VARCHAR(100) NULL,
+  kecamatan           VARCHAR(100) NULL,
+  kota                 VARCHAR(100) NULL,
+  kode_pos             VARCHAR(10)  NULL,
   jenis_hunian        ENUM('milik_sendiri','kontrak','kos','kosong') NOT NULL DEFAULT 'milik_sendiri'
                       COMMENT 'Dipakai aturan_iuran (tarif per jenis hunian)',
   id_kepala_keluarga  BIGINT UNSIGNED NULL,
@@ -292,13 +297,22 @@ CREATE TABLE mutasi_warga (
   asal_tujuan      VARCHAR(255) NULL COMMENT 'Asal (pindah masuk) atau tujuan (pindah keluar)',
   catatan          VARCHAR(500) NULL,
   dicatat_oleh     BIGINT UNSIGNED NULL,
+  status_persetujuan ENUM('menunggu_rt','menunggu_rw','disetujui','ditolak') NOT NULL DEFAULT 'disetujui',
+  disetujui_rt_oleh BIGINT UNSIGNED NULL,
+  disetujui_rt_pada DATETIME NULL,
+  catatan_rt       VARCHAR(500) NULL,
+  disetujui_rw_oleh BIGINT UNSIGNED NULL,
+  disetujui_rw_pada DATETIME NULL,
+  catatan_rw       VARCHAR(500) NULL,
   dibuat_pada      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_mutasi_warga (id_warga, tanggal_berlaku),
   KEY idx_mutasi_organisasi (id_organisasi),
   CONSTRAINT fk_mutasi_organisasi FOREIGN KEY (id_organisasi) REFERENCES organisasi (id),
   CONSTRAINT fk_mutasi_warga FOREIGN KEY (id_warga) REFERENCES warga (id),
-  CONSTRAINT fk_mutasi_pencatat FOREIGN KEY (dicatat_oleh) REFERENCES pengguna (id)
+  CONSTRAINT fk_mutasi_pencatat FOREIGN KEY (dicatat_oleh) REFERENCES pengguna (id),
+  CONSTRAINT fk_mutasi_penyetuju_rt FOREIGN KEY (disetujui_rt_oleh) REFERENCES pengguna (id),
+  CONSTRAINT fk_mutasi_penyetuju_rw FOREIGN KEY (disetujui_rw_oleh) REFERENCES pengguna (id)
 ) ENGINE=InnoDB COMMENT='Riwayat mutasi warga (F-005)';
 
 -- =====================================================================
@@ -683,7 +697,13 @@ CREATE TABLE pengaduan (
   kategori         ENUM('kehilangan','keamanan','fasilitas_rusak','kebersihan','lainnya') NOT NULL,
   judul            VARCHAR(200) NOT NULL,
   deskripsi        TEXT NOT NULL,
-  status           ENUM('baru','diproses','selesai','ditolak') NOT NULL DEFAULT 'baru',
+  status           ENUM('baru','menunggu_rw','diproses','selesai','ditolak') NOT NULL DEFAULT 'baru',
+  disetujui_rt_oleh BIGINT UNSIGNED NULL,
+  disetujui_rt_pada DATETIME NULL,
+  catatan_rt       VARCHAR(500) NULL,
+  disetujui_rw_oleh BIGINT UNSIGNED NULL,
+  disetujui_rw_pada DATETIME NULL,
+  catatan_rw       VARCHAR(500) NULL,
   bersifat_privat  TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = hanya pengurus yang dapat melihat',
   ditugaskan_ke    BIGINT UNSIGNED NULL,
   id_berkas        BIGINT UNSIGNED NULL COMMENT 'Satu lampiran (foto) opsional',
@@ -695,6 +715,8 @@ CREATE TABLE pengaduan (
   CONSTRAINT fk_pengaduan_organisasi FOREIGN KEY (id_organisasi) REFERENCES organisasi (id),
   CONSTRAINT fk_pengaduan_warga FOREIGN KEY (id_warga) REFERENCES warga (id),
   CONSTRAINT fk_pengaduan_petugas FOREIGN KEY (ditugaskan_ke) REFERENCES pengguna (id),
+  CONSTRAINT fk_pengaduan_penyetuju_rt FOREIGN KEY (disetujui_rt_oleh) REFERENCES pengguna (id),
+  CONSTRAINT fk_pengaduan_penyetuju_rw FOREIGN KEY (disetujui_rw_oleh) REFERENCES pengguna (id),
   CONSTRAINT fk_pengaduan_berkas FOREIGN KEY (id_berkas) REFERENCES berkas (id)
 ) ENGINE=InnoDB COMMENT='Laporan keluhan/kejadian (F-020)';
 

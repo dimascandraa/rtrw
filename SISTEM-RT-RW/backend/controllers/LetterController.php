@@ -87,7 +87,7 @@ function createLetterRequest(PDO $connection, array $user): void
 
 function decideLetterRequest(PDO $connection, array $user, int $letterId): void
 {
-    if (!in_array($user['role_code'], ['super_admin', 'admin_rw', 'ketua_rw', 'ketua_rt', 'sekretaris'], true)) {
+    if (!in_array($user['role_code'], ['super_admin', 'admin_rw', 'ketua_rw', 'ketua_rt'], true)) {
         jsonError(403, 'forbidden', 'Peran Anda tidak dapat memproses pengajuan surat.');
     }
     requirePermission($connection, $user, 'pengajuan_surat.approve');
@@ -132,7 +132,18 @@ function decideLetterRequest(PDO $connection, array $user, int $letterId): void
             jsonError(404, 'letter_not_found', 'Pengajuan tidak ditemukan atau berada di luar wilayah Anda.');
         }
 
-        $newStatus = $decision === 'setuju' ? 'disetujui' : 'ditolak';
+        if ($user['role_code'] === 'ketua_rt' && $letter['status'] !== 'diajukan') {
+            $connection->rollBack();
+            jsonError(409, 'approval_stage_mismatch', 'Pengajuan ini sedang menunggu keputusan Ketua RW.');
+        }
+        if (in_array($user['role_code'], ['admin_rw', 'ketua_rw'], true) && $letter['status'] !== 'diproses') {
+            $connection->rollBack();
+            jsonError(409, 'approval_stage_mismatch', 'Pengajuan ini belum disetujui Ketua RT.');
+        }
+        $stage = $letter['status'] === 'diajukan' ? 1 : 2;
+        $newStatus = $decision === 'tolak'
+            ? 'ditolak'
+            : ($stage === 1 ? 'diproses' : 'diterbitkan');
         $update = $connection->prepare(
             'UPDATE pengajuan_surat SET status = :status, diproses_oleh = :approver_id WHERE id = :letter_id'
         );
@@ -144,15 +155,16 @@ function decideLetterRequest(PDO $connection, array $user, int $letterId): void
         $history = $connection->prepare(
             'INSERT INTO persetujuan_surat
                 (id_pengajuan_surat, id_pengguna_penyetuju, tahap, keputusan, catatan)
-            VALUES (:letter_id, :approver_id, 1, :decision, :note)'
+            VALUES (:letter_id, :approver_id, :stage, :decision, :note)'
         );
         $history->execute([
             'letter_id' => $letterId,
             'approver_id' => $user['id'],
+            'stage' => $stage,
             'decision' => $decision,
             'note' => $note === '' ? null : $note,
         ]);
-        if ($decision === 'setuju') {
+        if ($decision === 'setuju' && $stage === 2) {
             $year = date('Y');
             $letterNumber = sprintf('RW-%03d/%04d/%s/%04d',
                 (int) ($letter['id_organisasi'] % 1000),
@@ -193,8 +205,10 @@ function decideLetterRequest(PDO $connection, array $user, int $letterId): void
     }
 
     jsonSuccess([
-        'message' => $decision === 'setuju' ? 'Pengajuan surat disetujui dan diterbitkan.' : 'Pengajuan surat ditolak.',
-        'letterId' => $decision === 'setuju' ? $letterId : null,
+        'message' => $decision === 'tolak'
+            ? 'Pengajuan surat ditolak.'
+            : ($stage === 1 ? 'Pengajuan surat disetujui RT dan diteruskan ke RW.' : 'Pengajuan surat disetujui dan diterbitkan.'),
+        'letterId' => $decision === 'setuju' && $stage === 2 ? $letterId : null,
         'letterNumber' => $letterNumber,
     ]);
 }

@@ -33,6 +33,8 @@ npm.cmd start -- --url=https://alamat-web-anda/
 
 URL juga dapat diatur melalui variabel lingkungan `RTRW_WEB_URL`. Argumen `--url` memiliki prioritas lebih tinggi daripada variabel tersebut.
 
+HTTP hanya diizinkan untuk loopback (`localhost`, `127.0.0.0/8`, dan `::1`) saat pengembangan lokal. Untuk server yang dijalankan di komputer atau jaringan lain, gunakan HTTPS dengan sertifikat yang dipercaya sistem operasi. Server PHP bawaan melalui HTTP tidak dapat digunakan langsung sebagai URL desktop jarak jauh.
+
 ## Membuat installer Windows
 
 ```powershell

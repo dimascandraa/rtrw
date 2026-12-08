@@ -42,13 +42,13 @@ Untuk memakai URL web lain:
 npm.cmd start -- --url=https://alamat-web-anda/
 ```
 
-Jika Electron dijalankan di perangkat lain dalam jaringan lokal, arahkan ke alamat IPv4 komputer yang menjalankan backend, misalnya:
+Untuk alamat server selain komputer ini, Electron mewajibkan HTTPS dengan sertifikat yang dipercaya sistem operasi. Contoh alamat jaringan:
 
 ```powershell
-npm.cmd start -- --url=http://192.168.1.25:8000/
+npm.cmd start -- --url=https://rtrw.example/
 ```
 
-Ganti alamat contoh dengan IP komputer host. Server PHP harus dijalankan dengan bind `0.0.0.0:8000`, dan port TCP 8000 harus diizinkan pada Windows Firewall untuk jaringan Private. Untuk langkah lengkap, termasuk mengakses Web dari browser perangkat lain dan catatan keamanan, lihat bagian [Akses Web dari jaringan lokal](../../README.md#akses-web-dari-jaringan-lokal).
+HTTP hanya diizinkan untuk alamat loopback (`localhost`, `127.0.0.0/8`, dan `::1`) untuk pengembangan lokal. Server PHP bawaan melalui HTTP tidak dapat dipakai langsung sebagai URL desktop dari perangkat lain; gunakan server/reverse proxy HTTPS dengan sertifikat tepercaya. Petunjuk akses Web LAN ada di bagian [Akses Web dari jaringan lokal](../../README.md#akses-web-dari-jaringan-lokal).
 
 Panduan membuat installer dan opsi konfigurasi URL lainnya tersedia di [`electron/README.md`](electron/README.md).
 

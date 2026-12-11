@@ -2,28 +2,20 @@
 
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const { URL } = require('node:url');
+const { getSafeUrlLabel, resolveApplicationUrl } = require('./url-policy.cjs');
 
 const DEFAULT_WEB_URL = 'http://127.0.0.1:8000/';
 let applicationUrl;
+let applicationUrlLabel = getSafeUrlLabel(DEFAULT_WEB_URL);
 
-function resolveApplicationUrl() {
+function getApplicationUrl() {
   const commandLineUrl = process.argv.find((argument) => argument.startsWith('--url='));
   const rawUrl = commandLineUrl
     ? commandLineUrl.slice('--url='.length)
     : process.env.RTRW_WEB_URL || DEFAULT_WEB_URL;
 
-  let url;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new Error('URL aplikasi tidak valid.');
-  }
-
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    throw new Error('URL aplikasi harus menggunakan HTTP atau HTTPS tanpa kredensial.');
-  }
-
-  return url;
+  applicationUrlLabel = getSafeUrlLabel(rawUrl);
+  return resolveApplicationUrl(rawUrl);
 }
 
 function isHttpUrl(value) {
@@ -97,14 +89,14 @@ async function createWindow() {
 
 app.whenReady().then(async () => {
   try {
-    applicationUrl = resolveApplicationUrl();
+    applicationUrl = getApplicationUrl();
     await createWindow();
   } catch (error) {
     console.error('Aplikasi desktop gagal dibuka:', error);
     dialog.showErrorBox(
       'Tidak dapat membuka Sistem RT/RW',
       `Pastikan web dan backend PHP berjalan, lalu periksa URL aplikasi.\n\nURL: ${
-        applicationUrl ? applicationUrl.href : 'tidak valid'
+        applicationUrl ? applicationUrl.origin : applicationUrlLabel
       }\n\n${error.message}`
     );
     app.quit();

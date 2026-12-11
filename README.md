@@ -132,7 +132,7 @@ npm.cmd install
 npm.cmd start
 ```
 
-Aplikasi secara default membuka `http://127.0.0.1:8000/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas. Panduan lengkap dan opsi URL tersedia di [`desktop/README.md`](SISTEM-RT-RW/desktop/README.md) dan [`desktop/electron/README.md`](SISTEM-RT-RW/desktop/electron/README.md).
+Aplikasi secara default membuka `http://127.0.0.1:8000/`. Untuk server di luar komputer ini, gunakan HTTPS dengan sertifikat tepercaya; Electron menolak URL HTTP non-lokal. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas. Panduan lengkap dan opsi URL tersedia di [`desktop/README.md`](SISTEM-RT-RW/desktop/README.md) dan [`desktop/electron/README.md`](SISTEM-RT-RW/desktop/electron/README.md).
 
 ### Menjalankan Desktop Java Swing lama (opsional)
 

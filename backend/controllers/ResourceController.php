@@ -17,7 +17,7 @@ function listResource(PDO $connection, array $user, string $resource): void
             'limited' => 'w.id = :resident_id',
             'search' => ['w.nama_lengkap', 'w.telepon', 'rt.nomor_rt', 'rw.nomor_rw'],
             'query' => 'SELECT w.id, w.id_organisasi, w.nama_lengkap AS nama, w.telepon, w.status,
-                    w.jenis_kelamin, w.id_keluarga, k.nomor_rumah, rt.nomor_rt, rw.nomor_rw
+                    w.jenis_kelamin, w.id_keluarga, k.alamat, k.nomor_rumah, rt.nomor_rt, rw.nomor_rw
                 FROM warga w
                 INNER JOIN keluarga k ON k.id = w.id_keluarga
                 INNER JOIN rt ON rt.id = k.id_rt
@@ -399,6 +399,49 @@ function listResource(PDO $connection, array $user, string $resource): void
             $query .= ' AND ' . $configuration['rw'] . ' = :rw_id';
         }
         $parameters['rw_id'] = (int) $user['rw_id'];
+    }
+
+    $resourceFilters = [
+        'warga' => [
+            'rt' => ['column' => 'rt.nomor_rt', 'type' => 'text'],
+            'rw' => ['column' => 'rw.nomor_rw', 'type' => 'text'],
+            'address' => ['column' => 'k.alamat', 'type' => 'text'],
+            'status' => ['column' => 'w.status', 'type' => 'enum', 'values' => ['aktif', 'pindah', 'meninggal', 'nonaktif']],
+            'gender' => ['column' => 'w.jenis_kelamin', 'type' => 'enum', 'values' => ['L', 'P']],
+        ],
+        'keluarga' => [
+            'rt' => ['column' => 'rt.nomor_rt', 'type' => 'text'],
+            'rw' => ['column' => 'rw.nomor_rw', 'type' => 'text'],
+            'address' => ['column' => 'k.alamat', 'type' => 'text'],
+            'housingType' => ['column' => 'k.jenis_hunian', 'type' => 'enum', 'values' => ['milik_sendiri', 'kontrak', 'kos', 'kosong']],
+        ],
+    ];
+    foreach ($resourceFilters[$resource] ?? [] as $filterName => $filter) {
+        if (!array_key_exists($filterName, $_GET)) {
+            continue;
+        }
+        if (!is_string($_GET[$filterName])) {
+            jsonError(422, 'validation_error', 'Filter ' . $filterName . ' tidak valid.');
+        }
+        $filterValue = trim($_GET[$filterName]);
+        if ($filterValue === '') {
+            continue;
+        }
+        if (strlen($filterValue) > 100) {
+            jsonError(422, 'validation_error', 'Nilai filter maksimal 100 karakter.');
+        }
+
+        $placeholder = 'filter_' . $filterName;
+        if ($filter['type'] === 'enum') {
+            if (!in_array($filterValue, $filter['values'], true)) {
+                jsonError(422, 'validation_error', 'Filter ' . $filterName . ' tidak valid.');
+            }
+            $query .= ' AND ' . $filter['column'] . ' = :' . $placeholder;
+            $parameters[$placeholder] = $filterValue;
+        } else {
+            $query .= ' AND ' . $filter['column'] . ' LIKE :' . $placeholder;
+            $parameters[$placeholder] = '%' . $filterValue . '%';
+        }
     }
 
     $search = trim((string) ($_GET['search'] ?? ''));

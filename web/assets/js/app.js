@@ -259,6 +259,9 @@ const demoData = {
 };
 
 let dashboardData = { ...demoData };
+let selectedDashboardPeriodId = "";
+let dashboardPeriodLoading = false;
+let dashboardSummaryRequestId = 0;
 let currentUser = {
   name: demoData.user,
   role: demoData.role,
@@ -627,6 +630,7 @@ function renderHome() {
     </section>
 
     ${dashboardData?.summaryAvailable === false ? "" : `
+    ${renderDashboardPeriodFilter("stats-period-filter")}
     <section class="stats-grid" aria-label="Ringkasan data lingkungan">
       <article class="stat-card">
         <div class="stat-card-top"><span class="stat-label">Warga terdaftar</span><span class="stat-icon" aria-hidden="true">W</span></div>
@@ -672,6 +676,114 @@ function renderHome() {
       </section>
     `}
   `;
+}
+
+function renderDashboardPeriodFilter(className = "") {
+  const periods = Array.isArray(dashboardData.periods) ? dashboardData.periods : [];
+  if (!isConnectedToApi || periods.length === 0) {
+    return "";
+  }
+
+  const emptyLabel = dashboardData.currentPeriodName ? "Periode berjalan" : "Pilih periode";
+  return `
+    <label class="dashboard-period-filter ${className}">
+      <span>Periode tagihan</span>
+      <select data-dashboard-period-filter aria-label="Filter statistik berdasarkan periode tagihan"${dashboardPeriodLoading ? " disabled" : ""}>
+        <option value=""${selectedDashboardPeriodId === "" ? " selected" : ""}>${emptyLabel}</option>
+        ${periods.map((period) => `
+          <option value="${period.id}"${String(period.id) === selectedDashboardPeriodId ? " selected" : ""}>${escapeHtml(period.name)}</option>
+        `).join("")}
+      </select>
+      ${dashboardPeriodLoading ? '<small role="status">Memuat statistik...</small>' : ""}
+    </label>
+  `;
+}
+
+function dashboardSummaryRows(summary) {
+  const { stats, period } = summary;
+  const periodName = period.name || "Periode berjalan";
+  return [
+    { label: "Warga terdaftar", value: stats.residents },
+    { label: "Kepala keluarga", value: stats.families },
+    { label: `Tagihan belum lunas · ${periodName}`, value: period.unpaidInvoices },
+    { label: "Saldo kas", value: stats.cashBalance === null ? "Tidak tersedia" : formatRupiah(stats.cashBalance) },
+    { label: `Total tagihan · ${periodName}`, value: formatRupiah(period.billed) },
+    { label: `Pembayaran terkumpul · ${periodName}`, value: formatRupiah(period.collected) },
+    { label: `Keluarga lunas · ${periodName}`, value: period.paidFamilies },
+    { label: `Menunggu verifikasi · ${periodName}`, value: period.pendingPayments }
+  ];
+}
+
+async function changeDashboardPeriod(periodId) {
+  const requestId = ++dashboardSummaryRequestId;
+  const statisticsWorkspace = () => activePage === "reports"
+    && activeFeature?.moduleId === "reports"
+    && resourcePath(activeFeature.moduleId, activeFeature.featureIndex) === "dashboard/summary";
+  selectedDashboardPeriodId = periodId;
+  dashboardPeriodLoading = true;
+  if (statisticsWorkspace()) {
+    document.querySelectorAll("[data-dashboard-period-filter]").forEach((select) => {
+      select.disabled = true;
+    });
+  } else {
+    renderPage();
+  }
+
+  try {
+    const query = periodId ? `?periodId=${encodeURIComponent(periodId)}` : "";
+    const summary = await window.RtrwApi.request(`/dashboard/summary${query}`);
+    if (requestId !== dashboardSummaryRequestId) {
+      return;
+    }
+
+    dashboardData = {
+      ...dashboardData,
+      residents: summary.stats.residents,
+      families: summary.stats.families,
+      unpaidInvoices: summary.stats.unpaidInvoices,
+      cashBalance: summary.stats.cashBalance,
+      currentPeriodName: summary.period.name,
+      periodId: summary.period.id,
+      periods: summary.periods,
+      collected: summary.period.collected,
+      billed: summary.period.billed,
+      paidFamilies: summary.period.paidFamilies,
+      pendingPayments: summary.period.pendingPayments
+    };
+    selectedDashboardPeriodId = summary.period.id === null ? "" : String(summary.period.id);
+    activities = summary.activities || [];
+    if (statisticsWorkspace()) {
+      featureRows = dashboardSummaryRows(summary);
+      featureLoading = false;
+      featureError = "";
+      const module = modules.find((item) => item.id === activeFeature.moduleId);
+      const feature = module?.features[activeFeature.featureIndex];
+      const container = document.querySelector("#resource-data");
+      if (module && feature && container) {
+        container.innerHTML = renderWorkspaceData(module, feature, "dashboard/summary");
+      }
+    }
+  } catch (error) {
+    if (requestId === dashboardSummaryRequestId) {
+      selectedDashboardPeriodId = dashboardData.periodId === null || dashboardData.periodId === undefined
+        ? ""
+        : String(dashboardData.periodId);
+      showToast(error.message);
+    }
+  } finally {
+    if (requestId === dashboardSummaryRequestId) {
+      dashboardPeriodLoading = false;
+      if (statisticsWorkspace()) {
+        document.querySelectorAll("[data-dashboard-period-filter]").forEach((select) => {
+          select.disabled = false;
+          select.value = selectedDashboardPeriodId;
+        });
+        document.querySelectorAll(".dashboard-period-filter > small[role=status]").forEach((status) => status.remove());
+      } else {
+        renderPage();
+      }
+    }
+  }
 }
 
 function renderFeatureCards(module, query = "") {
@@ -733,7 +845,12 @@ function renderReportPreview() {
                    <div class="chart-labels">${cashFlowRows.map((row) => `<span>${escapeHtml(new Intl.DateTimeFormat("id-ID", { month: "short" }).format(new Date(`${row.period}-01T12:00:00`)))}</span>`).join("")}</div>`}
       </article>
       <article class="panel collection-panel">
-        <div class="panel-heading"><div><h2>Iuran</h2><p>Ringkasan periode tagihan</p></div><span class="heading-tag">${escapeHtml(periodName)}</span></div>
+        <div class="panel-heading">
+          <div><h2>Iuran</h2><p>Ringkasan periode tagihan</p></div>
+          ${dashboardData.periods?.length
+            ? renderDashboardPeriodFilter("collection-period-filter")
+            : `<span class="heading-tag">${escapeHtml(periodName)}</span>`}
+        </div>
         <div class="collection-content">
           <div class="collection-amount"><strong>${formatRupiah(collected)}</strong><span>dari ${formatRupiah(billed)}</span></div>
           <div class="progress-track" aria-label="${collectionRate} persen tagihan terkumpul"><span style="width:${collectionRate}%"></span></div>
@@ -1187,10 +1304,10 @@ function renderFeatureForms(moduleId, featureIndex) {
     forms.push(`
       <form id="resident-create-form" class="workspace-form">
         <h3>Tambah data warga</h3>
-        <label for="resident-family">Keluarga</label>
-        <select id="resident-family" name="familyId" data-form-resource="keluarga" required disabled>
-          <option value="">Memuat daftar keluarga...</option>
-        </select>
+        ${organizationSelector("resident-organization")}
+        <label for="resident-family-number">Nomor KK</label>
+        <input id="resident-family-number" name="familyNumber" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" placeholder="16 digit Nomor KK" required>
+        <p class="form-help">Nomor KK harus terdaftar pada data keluarga di wilayah yang dapat Anda akses.</p>
         <label for="resident-nik">NIK</label>
         <input id="resident-nik" name="nik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" placeholder="16 digit NIK" required>
         <label for="resident-name">Nama lengkap</label>
@@ -1750,8 +1867,10 @@ function renderFeatureWorkspace(module, feature, featureIndex) {
         ${canExportReports ? '<p class="export-note">Ekspor mengambil seluruh data yang dapat diakses (kas, tagihan, pembayaran) dari API. PDF dibuka melalui dialog cetak browser.</p>' : ""}
         <div class="resource-toolbar">
           <label class="resource-search-label" for="resource-search">Cari dalam data</label>
-          <input id="resource-search" class="resource-search" type="search" placeholder="Ketik kata kunci..." autocomplete="off">
+          <input id="resource-search" class="resource-search" type="search" maxlength="100" placeholder="Ketik kata kunci..." autocomplete="off">
+          ${endpoint === "dashboard/summary" ? renderDashboardPeriodFilter("workspace-period-filter") : ""}
         </div>
+        ${renderResidentFilters(endpoint)}
         <div id="resource-data" class="resource-data" aria-live="polite">
           ${renderWorkspaceData(module, feature, endpoint)}
         </div>
@@ -1761,11 +1880,6 @@ function renderFeatureWorkspace(module, feature, featureIndex) {
 
   if (isConnectedToApi && endpoint) {
     void loadFeatureData(module, feature, featureIndex, endpoint);
-  }
-  if (module.id === "residents" && featureIndex === 0 && userHasPermission(currentUser, "warga.create")) {
-    void loadFormResourceOptions("keluarga", "resident-family", (row) =>
-      `Keluarga ${row.nomor_rumah ? `No. ${row.nomor_rumah}` : `#${row.id}`} · ${row.alamat}`
-    );
   }
   if (module.id === "finance" && featureIndex === 1 && userHasPermission(currentUser, "tagihan.create")) {
     void loadFormResourceOptions("keluarga", "invoice-family", (row) =>
@@ -2128,6 +2242,85 @@ function updateLetterTypeOptions() {
     .join("")}`;
 }
 
+function renderResidentFilters(endpoint) {
+  if (!isConnectedToApi || !["resources/warga", "resources/keluarga"].includes(endpoint)) {
+    return "";
+  }
+
+  const isResidentList = endpoint === "resources/warga";
+  return `
+    <div class="resident-filter-grid" aria-label="Filter data ${isResidentList ? "warga" : "keluarga"}">
+      <label>RT
+        <input id="resident-filter-rt" type="search" maxlength="5" placeholder="mis. 01">
+      </label>
+      <label>RW
+        <input id="resident-filter-rw" type="search" maxlength="5" placeholder="mis. 01">
+      </label>
+      <label>Nama jalan/alamat
+        <input id="resident-filter-address" type="search" maxlength="100" placeholder="Cari alamat">
+      </label>
+      ${isResidentList ? `
+        <label>Status warga
+          <select id="resident-filter-status">
+            <option value="">Semua status</option>
+            <option value="aktif">Aktif</option>
+            <option value="pindah">Pindah</option>
+            <option value="meninggal">Meninggal</option>
+            <option value="nonaktif">Nonaktif</option>
+          </select>
+        </label>
+        <label>Jenis kelamin
+          <select id="resident-filter-gender">
+            <option value="">Semua</option>
+            <option value="L">Laki-laki</option>
+            <option value="P">Perempuan</option>
+          </select>
+        </label>
+      ` : `
+        <label>Jenis hunian
+          <select id="resident-filter-housing">
+            <option value="">Semua jenis hunian</option>
+            <option value="milik_sendiri">Milik sendiri</option>
+            <option value="kontrak">Kontrak</option>
+            <option value="kos">Kos</option>
+            <option value="kosong">Kosong</option>
+          </select>
+        </label>
+      `}
+      <div class="resident-filter-actions">
+        <button class="button button-primary" type="button" data-resident-filter-apply>Filter</button>
+        <button class="button button-outline" type="button" data-resident-filter-reset>Reset</button>
+      </div>
+    </div>
+  `;
+}
+
+function residentFilterQuery(endpoint) {
+  if (!["resources/warga", "resources/keluarga"].includes(endpoint)) {
+    return "";
+  }
+
+  const parameters = new URLSearchParams();
+  const search = document.querySelector("#resource-search")?.value.trim();
+  if (search) {
+    parameters.set("search", search);
+  }
+  [
+    ["resident-filter-rt", "rt"],
+    ["resident-filter-rw", "rw"],
+    ["resident-filter-address", "address"],
+    ["resident-filter-status", "status"],
+    ["resident-filter-gender", "gender"],
+    ["resident-filter-housing", "housingType"]
+  ].forEach(([elementId, parameter]) => {
+    const value = document.querySelector(`#${elementId}`)?.value.trim();
+    if (value) {
+      parameters.set(parameter, value);
+    }
+  });
+  return parameters.toString();
+}
+
 async function loadFeatureData(module, feature, featureIndex, endpoint) {
   const requestId = ++featureRequestId;
   featureLoading = true;
@@ -2138,21 +2331,33 @@ async function loadFeatureData(module, feature, featureIndex, endpoint) {
   }
 
   try {
-    const response = await window.RtrwApi.request(`/${endpoint}`);
+    const parameters = new URLSearchParams(residentFilterQuery(endpoint));
+    if (endpoint === "dashboard/summary" && selectedDashboardPeriodId) {
+      parameters.set("periodId", selectedDashboardPeriodId);
+    }
+    const query = parameters.toString();
+    const response = await window.RtrwApi.request(`/${endpoint}${query ? `?${query}` : ""}`);
     if (requestId !== featureRequestId || !activeFeature || activeFeature.moduleId !== module.id || activeFeature.featureIndex !== featureIndex) {
       return;
     }
 
     if (endpoint === "dashboard/summary") {
-      const { stats, period } = response;
-      featureRows = [
-        { label: "Warga terdaftar", value: stats.residents },
-        { label: "Kepala keluarga", value: stats.families },
-        { label: "Tagihan belum lunas", value: stats.unpaidInvoices },
-        { label: "Saldo kas", value: stats.cashBalance === null ? "Tidak tersedia" : formatRupiah(stats.cashBalance) },
-        { label: "Tagihan periode ini", value: formatRupiah(period.billed) },
-        { label: "Pembayaran terkumpul", value: formatRupiah(period.collected) }
-      ];
+      dashboardData = {
+        ...dashboardData,
+        residents: response.stats.residents,
+        families: response.stats.families,
+        unpaidInvoices: response.stats.unpaidInvoices,
+        cashBalance: response.stats.cashBalance,
+        currentPeriodName: response.period.name,
+        periodId: response.period.id,
+        periods: response.periods,
+        collected: response.period.collected,
+        billed: response.period.billed,
+        paidFamilies: response.period.paidFamilies,
+        pendingPayments: response.period.pendingPayments
+      };
+      selectedDashboardPeriodId = response.period.id === null ? "" : String(response.period.id);
+      featureRows = dashboardSummaryRows(response);
     } else {
       featureRows = Array.isArray(response.items) ? response.items : [];
     }
@@ -2231,6 +2436,9 @@ function showDashboard() {
 }
 
 function openDemoDashboard() {
+  dashboardSummaryRequestId += 1;
+  selectedDashboardPeriodId = "";
+  dashboardPeriodLoading = false;
   dashboardData = {
     ...demoData,
     organizationName: demoData.organization,
@@ -2276,6 +2484,9 @@ function openDemoDashboard() {
 }
 
 async function openApiDashboard(user) {
+  dashboardSummaryRequestId += 1;
+  selectedDashboardPeriodId = "";
+  dashboardPeriodLoading = false;
   cashFlowRows = [];
   cashFlowLoaded = false;
   cashFlowLoading = false;
@@ -2310,6 +2521,8 @@ async function openApiDashboard(user) {
     unpaidInvoices: summary.stats.unpaidInvoices,
     cashBalance: summary.stats.cashBalance,
     currentPeriodName: summary.period.name,
+    periodId: summary.period.id,
+    periods: summary.periods,
     collected: summary.period.collected,
     billed: summary.period.billed,
     paidFamilies: summary.period.paidFamilies,
@@ -2320,6 +2533,9 @@ async function openApiDashboard(user) {
     region,
     summaryAvailable: false
   };
+  selectedDashboardPeriodId = summary?.period.id === null || summary?.period.id === undefined
+    ? ""
+    : String(summary.period.id);
   announcements = announcementResponse.items;
   activities = summary?.activities || [];
   notifications = notificationResponse.items;
@@ -2436,6 +2652,28 @@ window.addEventListener("hashchange", openPasswordResetFromUrl);
 document.addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof Element)) {
+    return;
+  }
+
+  const residentFilterApply = target.closest("[data-resident-filter-apply]");
+  const residentFilterReset = target.closest("[data-resident-filter-reset]");
+  if (residentFilterApply || residentFilterReset) {
+    if (residentFilterReset) {
+      document.querySelectorAll(".resident-filter-grid input, .resident-filter-grid select").forEach((input) => {
+        input.value = "";
+      });
+      const search = document.querySelector("#resource-search");
+      if (search) {
+        search.value = "";
+      }
+    }
+
+    const module = modules.find((item) => item.id === activeFeature?.moduleId);
+    const feature = module?.features[activeFeature.featureIndex];
+    const endpoint = activeFeature ? resourcePath(activeFeature.moduleId, activeFeature.featureIndex) : null;
+    if (module && feature && endpoint) {
+      void loadFeatureData(module, feature, activeFeature.featureIndex, endpoint);
+    }
     return;
   }
 
@@ -3393,6 +3631,10 @@ pageContent.addEventListener("change", (event) => {
   if (!(event.target instanceof HTMLSelectElement)) {
     return;
   }
+  if (event.target.hasAttribute("data-dashboard-period-filter")) {
+    void changeDashboardPeriod(event.target.value);
+    return;
+  }
   if (event.target.id === "payment-method") {
     const reference = document.querySelector("#payment-reference");
     reference.required = event.target.value === "transfer";
@@ -3530,8 +3772,8 @@ pageContent.addEventListener("submit", async (event) => {
       endpoint: "/residents",
       permission: "warga.create",
       body: () => ({
-        familyId: Number(form.elements.familyId.value),
-        organizationId: operationOrganizationId(form, "rtId"),
+        familyNumber: form.elements.familyNumber.value.trim(),
+        organizationId: operationOrganizationId(form, "organizationId"),
         nik: form.elements.nik.value.trim(),
         name: form.elements.name.value.trim(),
         sex: form.elements.sex.value,

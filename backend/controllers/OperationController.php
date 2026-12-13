@@ -373,6 +373,14 @@ function createFamily(PDO $connection, array $user): void
         $familyId = (int) $connection->lastInsertId();
         operationAudit($connection, $user, $organizationId, 'buat_keluarga', 'keluarga', $familyId);
         $connection->commit();
+    } catch (PDOException $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+            jsonError(409, 'family_exists', 'Nomor KK sudah terdaftar.');
+        }
+        throw $exception;
     } catch (Throwable $exception) {
         if ($connection->inTransaction()) {
             $connection->rollBack();
@@ -506,7 +514,37 @@ function createResident(PDO $connection, array $user): void
     requirePermission($connection, $user, 'warga.create');
     $body = jsonRequestBody();
     $organizationId = operationOrganizationId($user, $body);
-    $familyId = operationPositiveId($body['familyId'] ?? null, 'familyId');
+    if (isset($body['familyNumber'])) {
+        $familyNumber = $body['familyNumber'];
+        if (!is_string($familyNumber) || preg_match('/\A[0-9]{16}\z/', $familyNumber) !== 1) {
+            jsonError(422, 'validation_error', 'Nomor KK harus terdiri dari 16 digit.');
+        }
+
+        $familyScope = operationScope('k.id_organisasi', 'k.id_rt', $user, $organizationId);
+        $familyStatement = $connection->prepare(
+            'SELECT k.id FROM keluarga k
+            WHERE k.nomor_kk = :family_number
+              AND k.dihapus_pada IS NULL
+              AND ' . $familyScope['where']
+        );
+        $familyStatement->execute(array_merge(
+            ['family_number' => $familyNumber],
+            $familyScope['parameters']
+        ));
+        $matchedFamilyId = $familyStatement->fetchColumn();
+        if ($matchedFamilyId === false) {
+            jsonError(404, 'family_not_found', 'Nomor KK tidak ditemukan pada data keluarga di wilayah yang dapat Anda akses. Buat data keluarga terlebih dahulu.');
+        }
+        $familyId = (int) $matchedFamilyId;
+
+        if (isset($body['familyId'])
+            && operationPositiveId($body['familyId'], 'familyId') !== $familyId) {
+            jsonError(422, 'validation_error', 'Nomor KK tidak sesuai dengan keluarga yang dipilih.');
+        }
+    } else {
+        $familyId = operationPositiveId($body['familyId'] ?? null, 'familyId');
+    }
+
     $nik = $body['nik'] ?? null;
     if (!is_string($nik) || preg_match('/\A[0-9]{16}\z/', $nik) !== 1) {
         jsonError(422, 'validation_error', 'NIK harus terdiri dari 16 digit.');
@@ -566,6 +604,14 @@ function createResident(PDO $connection, array $user): void
         $residentId = (int) $connection->lastInsertId();
         operationAudit($connection, $user, $organizationId, 'buat_warga', 'warga', $residentId);
         $connection->commit();
+    } catch (PDOException $exception) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+        if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+            jsonError(409, 'resident_exists', 'NIK sudah terdaftar.');
+        }
+        throw $exception;
     } catch (Throwable $exception) {
         if ($connection->inTransaction()) {
             $connection->rollBack();

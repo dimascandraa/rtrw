@@ -92,14 +92,14 @@ Respons login dan `GET /auth/me` menyertakan `user.residentId` (jika akun tertau
 | `POST` | `/surveys/{id}/responses` | Menyimpan atau memperbarui jawaban survei warga |
 | `POST` | `/complaints` | Mengirim pengaduan milik warga yang terhubung ke akun |
 | `POST` | `/complaints/{id}/decision` | Memperbarui status dan tanggapan pengaduan sesuai wilayah |
-| `GET` | `/dashboard/summary` | Ringkasan beranda dan aktivitas |
+| `GET` | `/dashboard/summary` | Ringkasan beranda dan aktivitas; `?periodId={id}` memilih periode tagihan terbit, tanpa parameter memakai periode berjalan |
 | `GET` | `/reports/cash-flow` | Arus kas enam bulan terakhir; akses terbatas tidak menerima data agregat |
 | `GET` | `/announcements` | Pengumuman sesuai wilayah |
 | `GET` | `/notifications` | Notifikasi pengguna dan jumlah belum dibaca |
 | `POST` | `/notifications/{id}/read` | Menandai notifikasi milik pengguna sebagai dibaca |
 | `POST` | `/notifications/read-all` | Menandai semua notifikasi milik pengguna sebagai dibaca |
-| `GET` | `/resources/warga` | Data warga (tanpa NIK/No. KK) |
-| `GET` | `/resources/keluarga` | Data keluarga untuk pemilihan wilayah/rumah (tanpa No. KK) |
+| `GET` | `/resources/warga` | Data warga (tanpa NIK/No. KK); filter opsional `rt`, `rw`, `address`, `status`, `gender` |
+| `GET` | `/resources/keluarga` | Data keluarga (tanpa No. KK); filter opsional `rt`, `rw`, `address`, `housingType` |
 | `GET` | `/resources/mutasi` | Riwayat mutasi warga |
 | `GET` | `/resources/kategori-iuran` | Kategori iuran |
 | `GET` | `/resources/kategori-pengeluaran` | Kategori pengeluaran kas |
@@ -153,7 +153,7 @@ Pendaftaran menerima `name`, `email` (opsional jika telepon tersedia), `phone`, 
 
 Pengajuan surat menerima `jenisSuratId` dan `keperluan`; warga hanya dapat melihat pengajuan miliknya. Keputusan menerima `keputusan` (`setuju`/`tolak`) dan `catatan` opsional. Ketua RT memutuskan tahap pertama; persetujuan diteruskan ke Admin RW/Ketua RW, dan surat baru diterbitkan pada tahap RW. Penolakan pada tahap mana pun menutup pengajuan. Profil menerima `name`, `email`, dan `phone`; penggantian kata sandi menerima `currentPassword` dan `newPassword`.
 
-Penulisan data memerlukan izin modul/aksi pada `peran_izin_akses` dan selalu dibatasi pada organisasi serta wilayah penugasan. Super Admin tanpa organisasi aktif harus mengirim `organizationId`. Pembuatan keluarga menerima `rtId`, `familyNumber` (16 digit), `address` (nama jalan/gang), `houseNumber`, `kelurahan`, `kecamatan`, `city`, `postalCode`, dan `housingType`. Perubahan keluarga menerima field alamat yang sama; `rtId` dapat dipakai untuk memindahkan keluarga ke RT lain yang diizinkan. RW/RT dibuat melalui `/regions/rw` dan `/regions/rt`; kedua endpoint hanya dapat digunakan Super Admin/Admin RW, dan nomor harus unik di dalam organisasi/RW. Pembuatan warga menerima `familyId`, `nik` (16 digit), `name`, `sex` (`L`/`P`), serta data profil opsional. NIK tidak dikembalikan oleh resource dan tidak dicatat dalam audit.
+Penulisan data memerlukan izin modul/aksi pada `peran_izin_akses` dan selalu dibatasi pada organisasi serta wilayah penugasan. Super Admin tanpa organisasi aktif harus mengirim `organizationId`. Pembuatan keluarga menerima `rtId`, `familyNumber` (16 digit), `address` (nama jalan/gang), `houseNumber`, `kelurahan`, `kecamatan`, `city`, `postalCode`, dan `housingType`; Nomor KK yang sudah terdaftar ditolak. Perubahan keluarga menerima field alamat yang sama; `rtId` dapat dipakai untuk memindahkan keluarga ke RT lain yang diizinkan. RW/RT dibuat melalui `/regions/rw` dan `/regions/rt`; kedua endpoint hanya dapat digunakan Super Admin/Admin RW, dan nomor harus unik di dalam organisasi/RW. Pembuatan warga menerima `familyNumber` (16 digit, harus cocok dengan keluarga yang ada dalam wilayah akun) atau `familyId` untuk klien lama, `nik` (16 digit dan unik), `name`, `sex` (`L`/`P`), serta data profil opsional. NIK tidak dikembalikan oleh resource dan tidak dicatat dalam audit.
 
 Pengajuan mutasi menerima `residentId`, `type` (`pindah_masuk`, `pindah_keluar`, `lahir`, `meninggal`, atau `perubahan_status`), `effectiveDate`, serta `originDestination` dan `note` opsional. Mutasi dibuat dengan status `menunggu_rt`; persetujuan Ketua RT meneruskannya ke Ketua RW. Status warga untuk mutasi pindah keluar/meninggal hanya diperbarui setelah persetujuan RW. Keputusan menerima `keputusan` (`setuju`/`tolak`), `catatan` opsional, dan `organizationId` bila diperlukan. Endpoint pembuatan memerlukan `mutasi_warga.create`; keputusan memerlukan `mutasi_warga.approve`.
 

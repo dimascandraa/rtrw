@@ -149,19 +149,58 @@ function dashboardSummary(PDO $connection, array $user): void
         $periodParameters['period_organization_id'] = $user['organization_id'];
     }
 
+    $requestedPeriodId = null;
+    if (array_key_exists('periodId', $_GET)) {
+        $requestedPeriodId = filter_var($_GET['periodId'], FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1],
+        ]);
+        if ($requestedPeriodId === false) {
+            jsonError(422, 'validation_error', 'periodId tidak valid.');
+        }
+    }
+
     $periodStatement = $connection->prepare(
-        'SELECT GROUP_CONCAT(DISTINCT p.nama ORDER BY p.periode_mulai DESC SEPARATOR \', \') AS nama
+        'SELECT p.id, p.nama, p.periode_mulai, p.periode_akhir,
+            (p.periode_mulai <= CURDATE() AND p.periode_akhir >= CURDATE()) AS is_current
         FROM periode_tagihan p
         WHERE p.status = \'terbit\'
-          AND p.periode_mulai <= CURDATE()
-          AND p.periode_akhir >= CURDATE()
         ' . $periodOrganizationCondition
+        . ' ORDER BY is_current DESC, p.periode_mulai DESC, p.id DESC'
     );
     $periodStatement->execute($periodParameters);
-    $period = $periodStatement->fetch();
+    $publishedPeriods = $periodStatement->fetchAll();
+    $periods = array_map(static function (array $period): array {
+        return [
+            'id' => (int) $period['id'],
+            'name' => $period['nama'],
+            'startDate' => $period['periode_mulai'],
+            'endDate' => $period['periode_akhir'],
+        ];
+    }, $publishedPeriods);
+
+    $period = null;
+    if ($requestedPeriodId !== null) {
+        foreach ($publishedPeriods as $publishedPeriod) {
+            if ((int) $publishedPeriod['id'] === (int) $requestedPeriodId) {
+                $period = $publishedPeriod;
+                break;
+            }
+        }
+        if ($period === null) {
+            jsonError(404, 'billing_period_not_found', 'Periode tagihan tidak ditemukan atau tidak dapat diakses.');
+        }
+    } else {
+        foreach ($publishedPeriods as $publishedPeriod) {
+            if ((int) $publishedPeriod['is_current'] === 1) {
+                $period = $publishedPeriod;
+                break;
+            }
+        }
+    }
 
     $invoiceSummary = [
-        'name' => $period === false || $period['nama'] === null ? null : $period['nama'],
+        'id' => $period === null ? null : (int) $period['id'],
+        'name' => $period === null ? null : $period['nama'],
         'billed' => 0.0,
         'collected' => 0.0,
         'paidFamilies' => 0,
@@ -169,7 +208,7 @@ function dashboardSummary(PDO $connection, array $user): void
         'pendingPayments' => 0,
     ];
 
-    if ($period !== false && $period['nama'] !== null) {
+    if ($period !== null) {
         $invoiceOrganizationCondition = '';
         $invoiceOrganizationParameters = [];
         if ($user['organization_id'] !== null) {
@@ -193,11 +232,14 @@ function dashboardSummary(PDO $connection, array $user): void
             INNER JOIN keluarga k ON k.id = t.id_keluarga
             LEFT JOIN rt r ON r.id = k.id_rt
             WHERE periode.status = \'terbit\'
-              AND periode.periode_mulai <= CURDATE()
-              AND periode.periode_akhir >= CURDATE()
+              AND periode.id = :invoice_period_id
               AND ' . $scope['where'] . $invoiceOrganizationCondition
         );
-        $invoiceStatement->execute(array_merge($scope['parameters'], $invoiceOrganizationParameters));
+        $invoiceStatement->execute(array_merge(
+            ['invoice_period_id' => (int) $period['id']],
+            $scope['parameters'],
+            $invoiceOrganizationParameters
+        ));
         $invoice = $invoiceStatement->fetch();
         if ($invoice !== false) {
             $invoiceSummary['billed'] = (float) $invoice['billed'];
@@ -227,11 +269,14 @@ function dashboardSummary(PDO $connection, array $user): void
             LEFT JOIN rt r ON r.id = k.id_rt
             WHERE p.status = \'menunggu_verifikasi\'
               AND periode.status = \'terbit\'
-              AND periode.periode_mulai <= CURDATE()
-              AND periode.periode_akhir >= CURDATE()
+              AND periode.id = :payment_period_id
               AND ' . $scope['where'] . $paymentOrganizationCondition
         );
-        $pendingPaymentStatement->execute(array_merge($scope['parameters'], $paymentOrganizationParameters));
+        $pendingPaymentStatement->execute(array_merge(
+            ['payment_period_id' => (int) $period['id']],
+            $scope['parameters'],
+            $paymentOrganizationParameters
+        ));
         $invoiceSummary['pendingPayments'] = (int) $pendingPaymentStatement->fetchColumn();
     }
 
@@ -268,6 +313,7 @@ function dashboardSummary(PDO $connection, array $user): void
             'cashBalance' => $cashBalance,
         ],
         'period' => $invoiceSummary,
+        'periods' => $periods,
         'activities' => $activities,
     ]);
 }

@@ -117,22 +117,32 @@ Contoh: `http://192.168.1.25:8000/`. Jika tidak dapat terhubung, izinkan koneksi
 
 ### Menjalankan Desktop Electron
 
-Pastikan database dan konfigurasi backend sudah siap. Buka terminal PowerShell pertama dari folder `SISTEM-RT-RW`, lalu jalankan backend:
+Pastikan MySQL berjalan dan konfigurasi database di `backend\.env` sudah benar. Buka terminal PowerShell pertama, lalu jalankan Web dan backend dari lokasi proyek:
 
 ```powershell
-Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW'
-php -S 127.0.0.1:8000 -t web backend\public\router.php
+Set-Location -LiteralPath 'C:\TicTacToe\rtrw\SISTEM-RT-RW'
+& 'C:\xampp\php\php.exe' -S 127.0.0.1:8000 -t web backend\public\router.php
 ```
 
-Biarkan terminal backend tetap terbuka. Di terminal PowerShell kedua, jalankan Electron:
+Biarkan terminal ini tetap terbuka. Perintah di atas menggunakan PHP dari XAMPP karena perintah `php` mungkin belum tersedia di `PATH`. Jika XAMPP/PHP dipasang di lokasi lain, sesuaikan path ke `php.exe`.
+
+Buka terminal PowerShell kedua untuk Electron:
 
 ```powershell
-Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW\desktop\electron'
+Set-Location -LiteralPath 'C:\TicTacToe\rtrw\SISTEM-RT-RW\desktop\electron'
 npm.cmd install
 npm.cmd start
 ```
 
-Aplikasi secara default membuka `http://127.0.0.1:8000/`. Untuk server di luar komputer ini, gunakan HTTPS dengan sertifikat tepercaya; Electron menolak URL HTTP non-lokal. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas. Panduan lengkap dan opsi URL tersedia di [`desktop/README.md`](SISTEM-RT-RW/desktop/README.md) dan [`desktop/electron/README.md`](SISTEM-RT-RW/desktop/electron/README.md).
+`npm.cmd install` hanya perlu dijalankan pertama kali atau setelah dependensi berubah. `npm.cmd start` membuka Electron yang secara default memuat Web dari `http://127.0.0.1:8000/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd`; tidak perlu mengubah Execution Policy.
+
+Untuk memakai server Web lain, gunakan HTTPS:
+
+```powershell
+npm.cmd start -- --url=https://alamat-web-anda/
+```
+
+Electron menolak HTTP untuk server di luar komputer ini; gunakan HTTPS dengan sertifikat tepercaya. Panduan lebih lengkap tersedia di [`desktop/README.md`](SISTEM-RT-RW/desktop/README.md) dan [`desktop/electron/README.md`](SISTEM-RT-RW/desktop/electron/README.md).
 
 ### Menjalankan Desktop Java Swing lama (opsional)
 

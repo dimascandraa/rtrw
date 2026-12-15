@@ -5,14 +5,14 @@ Platform Sistem Informasi RT/RW dengan tiga aplikasi: Web, Mobile, dan Desktop, 
 ## 1. Arsitektur Proyek
 
 ```text
-Web (HTML, CSS, JavaScript) ─┐
-Mobile (Android Java) ───────┼── Backend REST API (PHP Native) ── MySQL
-Desktop (Electron + Web) ────┘
+Web (HTML, CSS, JavaScript) ─────┐
+Mobile (Ionic + Capacitor) ──────┼── Backend REST API (PHP Native) ── MySQL
+Desktop (Electron + Web) ─────────┘
 ```
 
 - Backend: PHP Native
 - Web: HTML, CSS, JavaScript
-- Mobile: Android Native Java
+- Mobile: Ionic + Capacitor (Android)
 - Desktop: Electron (memuat aplikasi Web)
 - Database: MySQL
 - Komunikasi: REST API dengan JSON
@@ -39,6 +39,10 @@ SISTEM-RT-RW/
 │   └── laporan/
 └── README.md
 ```
+
+Aplikasi mobile membungkus UI responsif dari folder `web` menggunakan
+Capacitor. Panduan instalasi dan sinkronisasi Android tersedia di
+[`SISTEM-RT-RW/mobile/README.md`](./SISTEM-RT-RW/mobile/README.md).
 
 ## 3. Anggota Tim
 
@@ -164,15 +168,20 @@ Panduan pengujian API tiruan dan konfigurasi desktop selengkapnya ada di [`deskt
 
 ### Menjalankan Mobile
 
-Saat ini folder `mobile` masih belum berisi proyek Android dan belum dapat dijalankan sebagai aplikasi.
-
-Setelah proyek Android Native Java ditambahkan, langkah umumnya:
+Folder `mobile` berisi aplikasi berbasis Ionic + Capacitor yang membungkus UI Web. Langkah menjalankannya:
 
 1. Buka Android Studio.
-2. Pilih **Open** dan pilih folder `SISTEM-RT-RW\mobile`.
-3. Tunggu proses sinkronisasi Gradle selesai.
-4. Aktifkan emulator Android atau sambungkan perangkat melalui USB.
-5. Pilih konfigurasi aplikasi, lalu tekan **Run**.
+2. Dari folder `SISTEM-RT-RW\mobile`, pasang dependensi dan sinkronkan proyek Android:
+
+   ```powershell
+   npm.cmd install
+   npx.cmd cap sync android
+   ```
+
+3. Pilih **Open** dan pilih folder `SISTEM-RT-RW\mobile\android`.
+4. Tunggu proses sinkronisasi Gradle selesai.
+5. Aktifkan emulator Android atau sambungkan perangkat melalui USB.
+6. Pilih konfigurasi aplikasi, lalu tekan **Run**.
 
 Atur alamat backend menjadi `http://10.0.2.2:8000` untuk Emulator Android. Gunakan alamat IP LAN komputer untuk perangkat fisik, misalnya `http://192.168.1.10:8000`, dan jalankan PHP agar dapat diakses dari jaringan lokal:
 

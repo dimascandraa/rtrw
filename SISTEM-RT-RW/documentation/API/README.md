@@ -8,7 +8,8 @@ Semua aplikasi (web, mobile, dan desktop) menggunakan backend yang sama. Backend
 - Format request dan response: JSON UTF-8
 - Sukses: `{ "data": ... }`
 - Gagal: `{ "error": { "code": "...", "message": "..." } }`
-- Endpoint memerlukan sesi aktif kecuali `GET /health`, `POST /auth/login`, `POST /auth/register`, dan endpoint reset kata sandi.
+- Endpoint yang membaca atau mengubah data memerlukan sesi aktif. Pengecualian tanpa sesi: `GET /health`, `POST /auth/login`, `POST /auth/register`, `POST /auth/password-reset/request`, dan `POST /auth/password-reset/complete`. `OPTIONS` hanya menjawab preflight CORS dari origin yang diizinkan. `POST /auth/logout` memerlukan sesi aktif.
+- Backend menggunakan PDO native prepared statements (`PDO::ATTR_EMULATE_PREPARES = false`) untuk nilai query. Fragmen SQL dinamis hanya berasal dari allowlist/internal code; identifier backup divalidasi sebelum dimasukkan ke SQL.
 - Resource list memakai `limit` (default 50, maksimum 100), `offset` (default 0), dan `search` (maksimum 100 karakter).
 - Respons list: `{ "data": { "items": [...], "pagination": { "limit": 50, "offset": 0, "hasMore": true } } }`
 
@@ -33,7 +34,7 @@ Gunakan `client: "mobile"` atau `client: "desktop"` agar respons login menyertak
 Authorization: Bearer <accessToken>
 ```
 
-`client` untuk web boleh dihilangkan atau bernilai `web`; token tidak dikembalikan ke JavaScript web. Logout dengan `POST /api/v1/auth/logout` mencabut token atau cookie yang sedang dipakai. Untuk web lintas origin, konfigurasi `APP_CORS_ALLOWED_ORIGINS` sebagai allowlist origin di `backend/.env`.
+`client` untuk web boleh dihilangkan atau bernilai `web`; token tidak dikembalikan ke JavaScript web. `POST /api/v1/auth/logout` memerlukan token/cookie sesi valid dan mencabut sesi tersebut. Untuk web lintas origin, konfigurasi `APP_CORS_ALLOWED_ORIGINS` sebagai allowlist origin di `backend/.env`.
 
 Mobile Capacitor meminta alamat backend HTTPS dari halaman login, lalu mengirim `client: "mobile"` saat login dan `Authorization: Bearer <accessToken>` pada permintaan API berikutnya. Alamat backend disimpan lokal di perangkat, sedangkan token hanya berada di memori aplikasi. Daftarkan origin WebView Android yang tepat dalam `APP_CORS_ALLOWED_ORIGINS` (umumnya `https://localhost` pada konfigurasi Capacitor Android bawaan); jangan memakai wildcard. Permintaan Mobile tidak mengirim cookie sesi (`credentials: omit`). Detail pengaturan ada di [`mobile/README.md`](../../mobile/README.md).
 

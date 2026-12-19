@@ -2552,6 +2552,17 @@ async function logoutFromApp() {
     try {
       await window.RtrwApi.request("/auth/logout", { method: "POST" });
     } catch (error) {
+      if (error instanceof window.RtrwApi.ApiError && error.status === 401) {
+        if (isConnectedToApi) {
+          appShell.hidden = true;
+          loginScreen.hidden = false;
+          document.querySelector("#login-form").reset();
+          closeMobileMenu();
+          isConnectedToApi = false;
+          showToast("Sesi Anda sudah berakhir. Silakan masuk kembali.");
+        }
+        return;
+      }
       showToast(error.message);
       return;
     }

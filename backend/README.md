@@ -128,6 +128,12 @@ Web dapat menghilangkan properti `client` (default `web`); token hanya dikirim l
 
 Untuk aplikasi web lintas origin, isi `APP_CORS_ALLOWED_ORIGINS` pada `backend/.env` dengan daftar origin frontend yang dipisahkan koma, tanpa wildcard, misalnya `https://web.contoh.test,https://admin.contoh.test`. Biarkan kosong jika frontend satu origin. CORS memakai allowlist eksplisit dan mengizinkan header `Authorization`.
 
+### Keamanan query dan sesi API
+
+Koneksi PDO memakai prepared statements native (`PDO::ATTR_EMULATE_PREPARES = false`). Nilai dari request harus dikirim sebagai parameter `prepare()`/`execute()` atau `bindValue()`; jangan menyisipkan input pengguna ke teks SQL. Nama tabel/kolom tidak dapat di-bind, sehingga fragmen tersebut hanya boleh berasal dari allowlist atau identifier internal yang divalidasi. Query langsung yang tersisa memakai SQL konstan atau identifier backup tervalidasi.
+
+Endpoint data dan aksi memerlukan sesi aktif. Web memakai cookie `HttpOnly`; Mobile/Desktop memakai bearer session token acak pada `Authorization: Bearer ...`. Server menyimpan hash SHA-256 token, memvalidasi masa berlaku/status akun, dan tetap memeriksa izin serta cakupan wilayah. Logout memerlukan sesi valid. Endpoint tanpa sesi dibatasi pada health check, login, registrasi tertunda, permintaan/penyelesaian reset kata sandi, serta `OPTIONS` preflight CORS dari origin allowlist; endpoint publik ini tidak menyediakan akses ke data operasional.
+
 Endpoint data memeriksa izin pada `peran_izin_akses`/`izin_akses`, membatasi query berdasarkan organisasi/wilayah, dan menolak data yang tidak aman untuk akses terbatas. Daftar resource, filter, dan format respons ada di [`documentation/API/README.md`](../documentation/API/README.md). Endpoint API mengembalikan error generik dan detail teknis hanya dicatat pada log server.
 
 Registrasi harus menggunakan nomor telepon yang sama dengan data warga aktif. Pendaftar tidak dapat masuk atau memilih peran sebelum admin, Ketua RW, atau Ketua RT menyetujuinya. Persetujuan hanya mengaktifkan peran Warga dan menghubungkan akun berdasarkan telepon; perubahan peran tidak dapat dilakukan sendiri dari profil. Kata sandi memakai hash `password_hash()`, dan perubahan kata sandi mencabut sesi lain milik pengguna.

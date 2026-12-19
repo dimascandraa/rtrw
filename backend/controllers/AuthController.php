@@ -157,6 +157,7 @@ function currentUser(PDO $connection): void
 
 function logout(PDO $connection, array $configuration): void
 {
+    authenticatedUser($connection);
     $token = requestAccessToken();
     if (is_string($token) && preg_match('/\A[a-f0-9]{64}\z/', $token)) {
         $statement = $connection->prepare(

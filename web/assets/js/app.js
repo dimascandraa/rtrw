@@ -2569,6 +2569,13 @@ async function restoreSession() {
     return;
   }
 
+  if (
+    window.RtrwApi.isNativeApp()
+    && (!window.RtrwApi.isConfigured() || !window.RtrwApi.hasSession())
+  ) {
+    return;
+  }
+
   try {
     const response = await window.RtrwApi.request("/auth/me");
     await openApiDashboard(response.user);
@@ -2578,6 +2585,38 @@ async function restoreSession() {
     }
     showToast(error.message);
   }
+}
+
+function initializeMobileServerSettings() {
+  if (!window.RtrwApi.isNativeApp()) {
+    return;
+  }
+
+  const settings = document.querySelector("#mobile-server-settings");
+  const form = document.querySelector("#mobile-server-form");
+  const serverUrlInput = document.querySelector("#mobile-server-url");
+  const status = document.querySelector("#mobile-server-status");
+  const loginButton = document.querySelector("#login-form .login-submit");
+  const savedServerUrl = window.RtrwApi.getApiServerUrl();
+  settings.hidden = false;
+  serverUrlInput.value = savedServerUrl;
+  status.textContent = savedServerUrl
+    ? `Server tersimpan: ${savedServerUrl}`
+    : "Alamat server belum diatur. Atur server sebelum masuk.";
+  loginButton.disabled = !window.RtrwApi.isConfigured();
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    try {
+      const serverUrl = window.RtrwApi.setApiServerUrl(serverUrlInput.value.trim());
+      serverUrlInput.value = serverUrl;
+      status.textContent = `Alamat server tersimpan: ${serverUrl}`;
+      loginButton.disabled = false;
+    } catch (error) {
+      status.textContent = error.message;
+      loginButton.disabled = !window.RtrwApi.isConfigured();
+    }
+  });
 }
 
 function closeMobileMenu() {
@@ -3416,7 +3455,7 @@ document.querySelector("#login-form").addEventListener("submit", async (event) =
   } catch (error) {
     showToast(error.message);
   } finally {
-    submitButton.disabled = false;
+    submitButton.disabled = window.RtrwApi.isNativeApp() && !window.RtrwApi.isConfigured();
     submitButton.textContent = "Masuk";
   }
 });
@@ -4097,5 +4136,18 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+window.addEventListener("rtrw:session-expired", () => {
+  if (!isConnectedToApi) {
+    return;
+  }
+  appShell.hidden = true;
+  loginScreen.hidden = false;
+  document.querySelector("#login-form").reset();
+  closeMobileMenu();
+  isConnectedToApi = false;
+  showToast("Sesi Mobile berakhir. Silakan masuk kembali.");
+});
+
 initializeTheme();
+initializeMobileServerSettings();
 void restoreSession();

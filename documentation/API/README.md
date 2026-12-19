@@ -27,13 +27,15 @@ Content-Type: application/json
 }
 ```
 
-Gunakan `client: "mobile"` atau `client: "desktop"` agar respons login menyertakan `accessToken`. Simpan token di penyimpanan aman platform, bukan di log atau penyimpanan yang dapat dibaca halaman lain.
+Gunakan `client: "mobile"` atau `client: "desktop"` agar respons login menyertakan `accessToken`. Simpan token di penyimpanan aman platform, bukan di log atau penyimpanan yang dapat dibaca halaman lain. Implementasi Mobile saat ini hanya menyimpan token di memori runtime; token tidak dipersistenkan dan pengguna login kembali setelah aplikasi dimulai ulang. Desktop juga tidak menyimpan token ke disk.
 
 ```http
 Authorization: Bearer <accessToken>
 ```
 
 `client` untuk web boleh dihilangkan atau bernilai `web`; token tidak dikembalikan ke JavaScript web. Logout dengan `POST /api/v1/auth/logout` mencabut token atau cookie yang sedang dipakai. Untuk web lintas origin, konfigurasi `APP_CORS_ALLOWED_ORIGINS` sebagai allowlist origin di `backend/.env`.
+
+Mobile Capacitor meminta alamat backend HTTPS dari halaman login, lalu mengirim `client: "mobile"` saat login dan `Authorization: Bearer <accessToken>` pada permintaan API berikutnya. Alamat backend disimpan lokal di perangkat, sedangkan token hanya berada di memori aplikasi. Daftarkan origin WebView Android yang tepat dalam `APP_CORS_ALLOWED_ORIGINS` (umumnya `https://localhost` pada konfigurasi Capacitor Android bawaan); jangan memakai wildcard. Permintaan Mobile tidak mengirim cookie sesi (`credentials: omit`). Detail pengaturan ada di [`mobile/README.md`](../../mobile/README.md).
 
 Respons login dan `GET /auth/me` menyertakan `user.residentId` (jika akun tertaut ke warga), serta daftar `user.permissions` dan `user.restrictedPermissions`. Daftar izin dipakai aplikasi untuk menyembunyikan menu yang tidak tersedia bagi peran pengguna; izin terbatas menandai akses yang hanya berlaku untuk data milik sendiri atau wilayah yang ditugaskan. Backend tetap memeriksa izin pada setiap endpoint.
 

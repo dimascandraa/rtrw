@@ -407,6 +407,49 @@ textarea:focus-visible {
   box-shadow: 0 0 0 4px rgba(93, 165, 138, 0.13);
 }
 
+.mobile-server-settings {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.mobile-server-settings h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.mobile-server-settings .registration-note {
+  margin: 0 0 12px;
+}
+
+#mobile-server-form {
+  display: grid;
+  gap: 8px;
+}
+
+#mobile-server-form label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#mobile-server-url {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink-900);
+  background: var(--surface);
+}
+
+#mobile-server-status.login-footnote {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
 .login-footnote {
   margin: 23px 0 0;
   color: var(--ink-500);

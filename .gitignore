@@ -1,9 +1,19 @@
 /backend/.env
+/backend/.env.*.local
+/backend/config/*.pem
 /backend/vendor/
 /backend/storage/*
 !/backend/storage/.gitkeep
 !/backend/storage/.htaccess
+
 /desktop/out/
 /desktop/electron/node_modules/
 /desktop/electron/dist/
+
 *.log
+test_db.php
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini

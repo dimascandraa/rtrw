@@ -44,6 +44,9 @@ Aplikasi mobile membungkus UI responsif dari folder `web` menggunakan
 Capacitor. Panduan instalasi dan sinkronisasi Android tersedia di
 [`SISTEM-RT-RW/mobile/README.md`](./SISTEM-RT-RW/mobile/README.md).
 
+Paket panduan admin, pelatihan/serah-terima, dan monitoring awal tersedia di
+[`SISTEM-RT-RW/documentation/OPERASIONAL/`](./SISTEM-RT-RW/documentation/OPERASIONAL/).
+
 ## 3. Anggota Tim
 
 | Nama | Tanggung Jawab |
@@ -164,30 +167,28 @@ Alamat backend Desktop diatur pada `desktop\config.properties`:
 api.base.url=http://127.0.0.1:8000
 ```
 
-Panduan pengujian API tiruan dan konfigurasi desktop selengkapnya ada di [`desktop/README.md`](desktop/README.md).
+Panduan pengujian API tiruan dan konfigurasi desktop selengkapnya ada di [`desktop/README.md`](./SISTEM-RT-RW/desktop/README.md).
 
 ### Menjalankan Mobile
 
-Folder `mobile` berisi aplikasi berbasis Ionic + Capacitor yang membungkus UI Web. Langkah menjalankannya:
-
-1. Buka Android Studio.
-2. Dari folder `SISTEM-RT-RW\mobile`, pasang dependensi dan sinkronkan proyek Android:
-
-   ```powershell
-   npm.cmd install
-   npx.cmd cap sync android
-   ```
-
-3. Pilih **Open** dan pilih folder `SISTEM-RT-RW\mobile\android`.
-4. Tunggu proses sinkronisasi Gradle selesai.
-5. Aktifkan emulator Android atau sambungkan perangkat melalui USB.
-6. Pilih konfigurasi aplikasi, lalu tekan **Run**.
-
-Atur alamat backend menjadi `http://10.0.2.2:8000` untuk Emulator Android. Gunakan alamat IP LAN komputer untuk perangkat fisik, misalnya `http://192.168.1.10:8000`, dan jalankan PHP agar dapat diakses dari jaringan lokal:
+Folder `mobile` berisi Android Capacitor yang membungkus UI responsif Web.
+Build dan jalankan dari folder `SISTEM-RT-RW\mobile`:
 
 ```powershell
-php -S 0.0.0.0:8000 -t web backend\public\router.php
+Set-Location -LiteralPath 'C:\path\to\SISTEM-RT-RW\mobile'
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+npm.cmd install
+npm.cmd run android:sync
+npm.cmd run android:run
 ```
+
+Pastikan Android Studio, Android SDK, JDK 17+, emulator/perangkat, dan backend
+HTTPS sudah tersedia. Setelah aplikasi terbuka, masukkan URL origin backend
+(contoh `https://rtrw.contoh.id`) pada **Koneksi aplikasi Mobile**. Atur
+`APP_CORS_ALLOWED_ORIGINS` di `backend\.env` agar memuat origin WebView Android
+yang tepat (umumnya `https://localhost`, tanpa wildcard). Detail dan batas
+penggunaan tersedia di [`SISTEM-RT-RW/mobile/README.md`](./SISTEM-RT-RW/mobile/README.md).
 
 ## 5. Penggunaan GitHub Bersama
 

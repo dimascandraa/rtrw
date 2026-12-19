@@ -113,9 +113,54 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 & $adb shell am start -n "id.rtrw.mobile/.MainActivity"
 ```
 
-## Backend
+## Backend dan autentikasi
 
-Mode demo offline dapat digunakan tanpa server. Login ke backend dari aplikasi
-native belum dikonfigurasi: web saat ini menggunakan URL API relatif dan cookie
-sesi same-origin. Integrasi native memerlukan URL backend HTTPS serta dukungan
-autentikasi/CORS yang sesuai di backend.
+Aplikasi Mobile memakai UI yang sama dengan Web, tetapi mengirim permintaan ke
+Backend REST API yang sama melalui HTTPS. Setelah membuka aplikasi, isi
+**Alamat server** pada bagian **Koneksi aplikasi Mobile** di halaman login,
+misalnya `https://rtrw.contoh.id`. Isi origin server saja, tanpa `/api/v1`,
+path, atau garis miring di akhir.
+
+Backend harus mengizinkan origin WebView Android pada `APP_CORS_ALLOWED_ORIGINS`
+di `backend/.env`. Origin bawaan Capacitor Android biasanya
+`https://localhost`; cocokkan dengan header `Origin` yang digunakan build
+aplikasi dan cantumkan tepat, tanpa wildcard. Setelah mengubah `.env`, muat
+ulang layanan backend. Lihat
+[`../backend/README.md`](../backend/README.md) dan
+[`../documentation/API/README.md`](../documentation/API/README.md).
+
+Login Mobile mengirim `client: "mobile"` dan memakai bearer token dari API.
+Token hanya disimpan di memori aplikasi, tidak di `localStorage` maupun log;
+pengguna perlu login kembali setelah aplikasi ditutup atau dimulai ulang.
+Alamat backend disimpan secara lokal pada perangkat. Web tetap menggunakan
+cookie sesi same-origin, sedangkan Desktop Electron tetap memuat Web dari URL
+server. Ketiganya memakai satu Backend REST API dan satu database.
+
+HTTPS dengan sertifikat yang dipercaya perangkat wajib digunakan di luar
+pengembangan lokal. Jangan gunakan server PHP bawaan atau HTTP untuk data warga
+produksi. Tombol **Buka demo offline** hanya menampilkan data contoh dan tidak
+menguji koneksi maupun menulis ke database.
+
+### Uji integrasi Mobile
+
+Uji kontrak klien API dengan mock lokal dari folder `mobile`:
+
+```powershell
+node --test tests/api.test.cjs
+```
+
+Uji ini memeriksa autentikasi/token, CORS mode request, dan perilaku Web
+same-origin; uji Android nyata dengan backend HTTPS tetap diperlukan.
+
+1. Pastikan `GET https://alamat-server/api/v1/health` berhasil dan konfigurasi
+   CORS backend mengizinkan origin Android.
+2. Bangun/sinkronkan aplikasi dan isi alamat HTTPS backend pada halaman login.
+3. Login menggunakan akun uji yang sudah aktif, lalu periksa dashboard dan
+   setidaknya satu resource sesuai izin akun.
+4. Logout, tutup lalu buka ulang aplikasi, dan pastikan login diminta kembali.
+5. Uji akun tanpa izin untuk memastikan backend tetap menolak akses; menyembunyikan
+   menu di aplikasi bukan pengganti pemeriksaan izin server.
+
+Jika koneksi gagal, periksa URL, sertifikat TLS, nilai CORS, status API/database,
+dan log backend. Jangan menaruh token, kata sandi, atau data pribadi pada
+laporan kendala.

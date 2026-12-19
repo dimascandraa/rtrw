@@ -100,6 +100,16 @@
             <p class="login-footnote"><button id="show-login" class="text-button" type="button">Sudah punya akun? Masuk</button></p>
           </form>
           <p id="login-footnote" class="login-footnote">Belum punya akun? <button id="show-register" class="text-button" type="button">Daftar sebagai warga</button></p>
+          <section id="mobile-server-settings" class="mobile-server-settings" hidden>
+            <h3>Koneksi aplikasi Mobile</h3>
+            <p class="registration-note">Masukkan alamat HTTPS server RT/RW. Server harus mengizinkan origin aplikasi Android pada konfigurasi CORS.</p>
+            <form id="mobile-server-form">
+              <label for="mobile-server-url">Alamat server</label>
+              <input id="mobile-server-url" name="serverUrl" type="url" autocomplete="url" placeholder="https://rtrw.contoh.id" required>
+              <button class="button button-outline" type="submit">Simpan alamat server</button>
+            </form>
+            <p id="mobile-server-status" class="login-footnote" role="status" aria-live="polite"></p>
+          </section>
           <div class="demo-callout">
             <div>
               <span class="demo-dot" aria-hidden="true"></span>

@@ -1,0 +1,12 @@
+# Situs Web ini statis; backend PHP + MySQL berjalan di Wasmer.
+# Semua panggilan /api/v1/* diteruskan (proxy) ke backend tersebut sehingga
+# browser tetap memanggil origin yang sama dan cookie sesi login berfungsi.
+[build]
+  publish = "."
+
+[[redirects]]
+  from = "/api/v1/*"
+  to = "https://rtrw-63742.wasmer.app/api/v1/:splat"
+  status = 200
+  force = true
+

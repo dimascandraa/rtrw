@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, shell } = require('electron');
 const { URL } = require('node:url');
 const { getSafeUrlLabel, resolveApplicationUrl } = require('./url-policy.cjs');
 
-const DEFAULT_WEB_URL = 'http://127.0.0.1:8000/';
+const DEFAULT_WEB_URL = 'https://rtrw-5fjj.netlify.app/';
 let applicationUrl;
 let applicationUrlLabel = getSafeUrlLabel(DEFAULT_WEB_URL);
 

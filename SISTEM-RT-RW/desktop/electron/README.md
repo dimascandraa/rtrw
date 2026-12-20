@@ -23,7 +23,13 @@ Aplikasi desktop ini menggunakan Electron untuk membuka aplikasi web RT/RW yang 
    npm.cmd start
    ```
 
-Secara default aplikasi membuka `http://127.0.0.1:8000/`. Pastikan database dan konfigurasi backend sudah siap. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas; tidak perlu mengubah Execution Policy.
+Secara default aplikasi membuka Web produksi di `https://rtrw-5fjj.netlify.app/`, yang meneruskan permintaan API ke backend Wasmer. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas; tidak perlu mengubah Execution Policy.
+
+Untuk memakai server PHP lokal pada pengembangan:
+
+```powershell
+npm.cmd start -- --url=http://127.0.0.1:8000/
+```
 
 Untuk memakai URL web lain:
 

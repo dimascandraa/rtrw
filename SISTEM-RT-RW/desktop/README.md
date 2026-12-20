@@ -34,7 +34,13 @@ Persyaratan:
    npm.cmd start
    ```
 
-   `npm.cmd install` cukup dijalankan saat pertama kali atau setelah dependensi berubah. Aplikasi secara default membuka `http://127.0.0.1:8000/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas; tidak perlu mengubah Execution Policy.
+   `npm.cmd install` cukup dijalankan saat pertama kali atau setelah dependensi berubah. Aplikasi secara default membuka Web produksi di `https://rtrw-5fjj.netlify.app/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd` seperti contoh di atas; tidak perlu mengubah Execution Policy.
+
+Untuk menguji Web lokal, jalankan Electron dengan URL localhost:
+
+```powershell
+npm.cmd start -- --url=http://127.0.0.1:8000/
+```
 
 Untuk memakai URL web lain:
 

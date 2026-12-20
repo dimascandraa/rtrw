@@ -14,7 +14,7 @@
 
 **Desktop dibuat sebagai aplikasi Electron yang menampilkan aplikasi Web RT/RW di jendela tersendiri.**
 
-Desktop dan Web menggunakan UI, autentikasi, alur, dan REST API yang sama. Tidak ada UI atau aturan bisnis kedua yang perlu dipelihara. URL Web dapat ditentukan melalui argumen `--url` atau variabel lingkungan `RTRW_WEB_URL`; untuk pengembangan lokal, aplikasi menggunakan `http://127.0.0.1:8000/`.
+Desktop dan Web menggunakan UI, autentikasi, alur, dan REST API yang sama. Tidak ada UI atau aturan bisnis kedua yang perlu dipelihara. Secara bawaan desktop membuka `https://rtrw-5fjj.netlify.app/`; URL lain dapat ditentukan melalui argumen `--url` atau variabel lingkungan `RTRW_WEB_URL`. Untuk pengembangan lokal, gunakan `http://127.0.0.1:8000/`.
 
 Server Web dan backend harus dapat dijangkau oleh desktop. HTTP hanya diizinkan untuk loopback saat pengembangan; server jarak jauh harus memakai HTTPS dengan sertifikat tepercaya. Backend tetap menjadi satu-satunya pihak yang mengakses MySQL dan menegakkan izin.
 

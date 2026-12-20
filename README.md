@@ -124,16 +124,7 @@ Contoh: `http://192.168.1.25:8000/`. Jika tidak dapat terhubung, izinkan koneksi
 
 ### Menjalankan Desktop Electron
 
-Pastikan MySQL berjalan dan konfigurasi database di `backend\.env` sudah benar. Buka terminal PowerShell pertama, lalu jalankan Web dan backend dari lokasi proyek:
-
-```powershell
-Set-Location -LiteralPath 'C:\TicTacToe\rtrw\SISTEM-RT-RW'
-& 'C:\xampp\php\php.exe' -S 127.0.0.1:8000 -t web backend\public\router.php
-```
-
-Biarkan terminal ini tetap terbuka. Perintah di atas menggunakan PHP dari XAMPP karena perintah `php` mungkin belum tersedia di `PATH`. Jika XAMPP/PHP dipasang di lokasi lain, sesuaikan path ke `php.exe`.
-
-Buka terminal PowerShell kedua untuk Electron:
+Untuk memakai Web produksi, buka terminal PowerShell dan jalankan Electron dari lokasi proyek; aplikasi secara bawaan membuka `https://rtrw-5fjj.netlify.app/` dan backend Wasmer:
 
 ```powershell
 Set-Location -LiteralPath 'C:\TicTacToe\rtrw\SISTEM-RT-RW\desktop\electron'
@@ -141,9 +132,15 @@ npm.cmd install
 npm.cmd start
 ```
 
-`npm.cmd install` hanya perlu dijalankan pertama kali atau setelah dependensi berubah. `npm.cmd start` membuka Electron yang secara default memuat Web dari `http://127.0.0.1:8000/`. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd`; tidak perlu mengubah Execution Policy.
+`npm.cmd install` hanya perlu dijalankan pertama kali atau setelah dependensi berubah. Jika PowerShell memblokir `npm.ps1`, gunakan `npm.cmd`; tidak perlu mengubah Execution Policy. Backend dan database lokal tidak diperlukan untuk pengujian terhadap deployment.
 
-Untuk memakai server Web lain, gunakan HTTPS:
+Untuk menguji backend lokal, nyalakan PHP dan MySQL sesuai bagian sebelumnya, lalu gunakan URL loopback:
+
+```powershell
+npm.cmd start -- --url=http://127.0.0.1:8000/
+```
+
+Untuk memakai URL web jarak jauh lain, gunakan HTTPS:
 
 ```powershell
 npm.cmd start -- --url=https://alamat-web-anda/

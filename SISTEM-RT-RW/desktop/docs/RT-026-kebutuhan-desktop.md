@@ -6,31 +6,26 @@
 | **Tugas** | RT-026: Tentukan kebutuhan desktop (aplikasi admin / cukup web responsif) |
 | **PIC** | Taufiq (Leader), Fachry, Umam |
 | **Deadline** | 26 November 2026 |
-| **Status** | Draf untuk dikonfirmasi Project Leader (Dimas) |
+| **Status** | Implementasi Electron; validasi operasional masih berjalan |
 
-> **Pembaruan setelah presentasi (5 Desember 2026):** atas arahan dosen, implementasi desktop dialihkan dari Java Swing ke Electron. Electron menggunakan aplikasi web yang sudah ada agar UI dan alur tetap sama. Isi dokumen di bawah merekam rancangan Java Swing sebelumnya dan perlu ditinjau ulang untuk keputusan baru.
+> **Keputusan terbaru (5 Desember 2026):** implementasi desktop menggunakan Electron dan memuat aplikasi Web yang sama. Rancangan Java Swing di bawah tidak lagi menjadi keputusan implementasi; bagian yang masih relevan dipertahankan sebagai kebutuhan produk.
 
 ## 1. Keputusan
 
-**Desktop dibuat sebagai aplikasi Java Swing yang menjadi klien REST API untuk pengurus dan warga, dengan fitur yang dibatasi oleh izin backend.**
+**Desktop dibuat sebagai aplikasi Electron yang menampilkan aplikasi Web RT/RW di jendela tersendiri.**
 
-Dasarnya adalah arsitektur yang sudah disepakati tim:
+Desktop dan Web menggunakan UI, autentikasi, alur, dan REST API yang sama. Tidak ada UI atau aturan bisnis kedua yang perlu dipelihara. URL Web dapat ditentukan melalui argumen `--url` atau variabel lingkungan `RTRW_WEB_URL`; untuk pengembangan lokal, aplikasi menggunakan `http://127.0.0.1:8000/`.
 
-- Desktop memakai **Java Swing**, berkomunikasi lewat **REST API (JSON)** ke Backend PHP Native, tanpa framework.
-- Hanya backend yang mengakses MySQL. Desktop **tidak punya database atau logika bisnis sendiri**.
-- Warga tetap dilayani Mobile dan Web; desktop juga dapat dipakai untuk alur warga yang tersedia melalui API, seperti pengajuan surat.
-- Desktop tidak mengasumsikan izin berdasarkan peran saja. Menu disaring dari `user.permissions` dan backend tetap memvalidasi setiap request.
+Server Web dan backend harus dapat dijangkau oleh desktop. HTTP hanya diizinkan untuk loopback saat pengembangan; server jarak jauh harus memakai HTTPS dengan sertifikat tepercaya. Backend tetap menjadi satu-satunya pihak yang mengakses MySQL dan menegakkan izin.
 
-## 2. Mengapa aplikasi admin, bukan "cukup web responsif"
+## 2. Mengapa aplikasi desktop
 
 | Pertimbangan | Penjelasan |
 |---|---|
-| Kebutuhan platform | Tujuan tugas besar adalah memahami aplikasi multiplatform. Arsitektur tim sudah menetapkan tiga aplikasi: Web, Mobile, Desktop |
-| Kebutuhan pengguna | Warga dan pengurus dapat memakai desktop untuk alur yang tersedia di API; tabel mendukung pencarian, pengurutan, ekspor CSV, dan cetak |
-| Nilai tambah desktop | Tabel yang bisa dicari dan diurutkan, ekspor CSV untuk Excel, cetak langsung, jendela sendiri tanpa browser |
-| Risiko | Kecil: tidak ada aturan bisnis yang ditulis dua kali, semua lewat API yang sama |
-
-Jika Project Leader atau dosen menilai desktop tidak diperlukan, fallback-nya adalah web responsif untuk pengurus, dan RT-027 ditandai tidak diperlukan.
+| Kebutuhan platform | Arsitektur tim menyediakan aplikasi Web, Mobile, dan Desktop |
+| Kebutuhan pengguna | Warga dan pengurus dapat memakai alur Web yang tersedia melalui jendela aplikasi desktop |
+| Nilai tambah desktop | Aplikasi berjalan di jendela tersendiri dan dapat didistribusikan sebagai installer Windows |
+| Konsistensi | Desktop langsung memuat Web yang sama; pembaruan UI dan alur Web tidak diduplikasi di aplikasi desktop |
 
 ## 3. Pengguna dan peran
 
@@ -45,7 +40,7 @@ Peran menurut Daftar Fitur F-003: Super Admin, Admin Perumahan, Ketua RT/RW, Ben
 
 ## 4. Cakupan fitur desktop
 
-Dipetakan dari Daftar Fitur (F-001 sampai F-027). Status: **Selesai** (sudah ada di aplikasi), **Tahap berikut** (rencana), **Di luar desktop**.
+Dipetakan dari Daftar Fitur (F-001 sampai F-027). Electron menampilkan versi Web pada URL yang dipilih, sehingga tabel ini merangkum fitur Web yang tersedia di desktop, bukan implementasi terpisah.
 
 | Fitur | Status | Catatan |
 |---|---|---|
@@ -64,29 +59,26 @@ Dipetakan dari Daftar Fitur (F-001 sampai F-027). Status: **Selesai** (sudah ada
 | Verifikasi surat (F-007) | Selesai | Pengurus dengan izin dapat menyetujui/menolak pengajuan |
 | CRUD, verifikasi pembayaran, publikasi/pengubahan data, dan laporan PDF/XLSX | Selesai | Endpoint operasi backend dan aksi desktop tersedia dengan pemeriksaan izin server |
 
-Halaman daftar baru hanya butuh sekitar lima baris kode (lihat README bagian "Menambah halaman baru").
+Perubahan fitur dan tampilan dilakukan pada aplikasi Web; desktop akan menampilkannya saat Web yang sama dimuat.
 
-## 5. Hal yang perlu dikonfirmasi ke Project Leader (Dimas)
+## 5. Validasi dan dependensi
 
-1. Verifikasi role dan permission pada seed/database serta lakukan uji integrasi dengan backend dan MySQL aktif; desktop hanya memakai izin untuk menampilkan aksi, backend tetap menegakkan akses.
-2. **CORS tidak diperlukan** untuk desktop (bukan browser), tetapi **HTTPS** wajib saat rilis (RT-033).
-3. Ekspor XLSX dibuat tanpa library tambahan; PDF menggunakan dialog cetak sistem dan bergantung pada printer PDF yang tersedia.
-
-Untuk tim UI/UX (Alam): desain desktop yang tersedia di `documentation/UI-UX` berupa draf tampilan admin lebar. Implementasi desktop mengikuti warna (hijau pinus dengan aksen kuning), sidebar kiri, dan status berwarna. Form tambah/ubah dan halaman detail belum didesain. Perlu desainnya sebelum dikerjakan.
+1. Server Web dan backend harus aktif serta dapat dijangkau. Untuk rilis jarak jauh, gunakan HTTPS dengan sertifikat tepercaya (RT-033).
+2. Web yang dimuat menggunakan Chromium; permintaan API mengikuti aturan browser. Pertahankan API pada origin yang sama atau konfigurasi CORS dengan benar bila backend memakai origin terpisah.
+3. Uji login dan izin tiap peran terhadap backend aktif; backend tetap menjadi sumber kebenaran untuk akses data dan operasi.
 
 ## 6. Mengenai RT-027
 
-Task Tracker menulis RT-027 sebagai "buat wrapper desktop dan konfigurasi build". Karena keputusan arsitektur adalah Java Swing, bukan pembungkus web, RT-027 diartikan sebagai **membangun aplikasi desktop dan konfigurasi build (jar, jpackage)**. Mohon wording tugasnya disesuaikan di Task Tracker.
+RT-027 mencakup wrapper Electron dan konfigurasi build installer Windows. Installer memuat Web dari URL yang dikonfigurasi; server Web/backend tetap harus berjalan dan dapat dijangkau.
 
 ## 7. Kriteria selesai
 
-- [ ] Keputusan dikonfirmasi Project Leader (dan dosen bila perlu)
-- [ ] Kontrak API dicocokkan, asumsi di README diperbarui
-- [ ] Login, data warga, tagihan, pembayaran, pengumuman, laporan berjalan terhadap backend sebenarnya
-- [ ] `./test.sh` lulus dan uji manual per peran selesai (Umam)
-- [ ] `out/rtrw-desktop.jar` berjalan di minimal 2 laptop anggota
-- [ ] Paket aplikasi (`jpackage`) dicoba di Windows
-- [ ] Dokumentasi teknis dan panduan pemakaian tersedia
+- [x] Keputusan implementasi menggunakan Electron yang memuat aplikasi Web yang sama
+- [x] URL Web dapat dikonfigurasi; koneksi jarak jauh diwajibkan memakai HTTPS
+- [x] Installer Windows dibangun melalui Electron Builder
+- [ ] Installer diuji pada minimal dua komputer Windows
+- [ ] Login dan alur utama diverifikasi terhadap backend aktif untuk setiap peran
+- [ ] Dokumentasi teknis dan panduan pemakaian ditinjau ulang
 
 ## 8. Pembagian kerja (usulan)
 

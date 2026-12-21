@@ -38,8 +38,8 @@ Jalankan dari folder `mobile`:
 
 ```powershell
 Set-Location "C:\semester 3\rtrw\rtrw\SISTEM-RT-RW\mobile"
-npm install
-npm run android:sync
+npm.cmd install
+npm.cmd run android:sync
 ```
 
 `android:sync` menyalin UI dari `web` ke proyek Android. Jalankan lagi setiap
@@ -68,7 +68,7 @@ Di PowerShell yang berada di folder `mobile` dan memiliki variabel SDK di
 langkah 1:
 
 ```powershell
-npm run android:run
+npm.cmd run android:run
 ```
 
 Perintah ini membangun aplikasi, menginstalnya ke emulator/perangkat yang
@@ -79,7 +79,7 @@ terhubung, lalu membukanya. Untuk memeriksa perangkat yang terdeteksi:
 ```
 
 Pada HP fisik, aktifkan **Developer options** dan **USB debugging**, sambungkan
-HP ke komputer, lalu jalankan `npm run android:run`.
+HP ke komputer, lalu jalankan `npm.cmd run android:run`.
 
 ### 5. Coba demo
 
@@ -91,7 +91,7 @@ dengan data contoh. Demo ini tidak memerlukan backend atau database.
 Dari folder `mobile`, jalankan:
 
 ```powershell
-npm run android:open
+npm.cmd run android:open
 ```
 
 Pilih emulator/perangkat di Android Studio, lalu tekan **Run**. Pastikan emulator
